@@ -83,8 +83,9 @@ const Tide = (() => {
   }
   // Positioning and retreat share the same ground speed.
   const gait = { walk: 64, step: 4, turnTicks: 10, recoverTicks: 6, tapTicks: 23, quickTicks: 7 }
-  // Only weapon impacts use these speeds (px/s) and energy losses.
-  const impact = { floor: 0.38, wall: 0.48, glide: 0.82, friction: 0.34, stop: 12 }
+  // Weapon knockback and the collisions it causes share these energy losses.
+  const impact = { floor: 0.38, wall: 0.48, body: 0.6, glide: 0.82, friction: 0.34, stop: 12 }
+  const bodyDiameter = 36
   // Horizontal, vertical launch speeds in world pixels per second.
   const jumps = {
     forward: [230, 362],
@@ -416,6 +417,14 @@ const Tide = (() => {
     function damageAt(item, d) {
       return Math.ceil(weapons[item].damage * falloff(item, d))
     }
+    function beginKnockback(p) {
+      if (p === active()) stopRetreat()
+      else clearSteps(p)
+      p.knocked = p.hp > 0
+      p.stride = p.flip = 0
+      p.takeoff = null
+      p.jumpKind = ''
+    }
     function blast(b) {
       const { x, y, item } = b,
         r = weapons[item].radius
@@ -433,10 +442,7 @@ const Tide = (() => {
           s.turnDamage += hit
         }
         p.hp -= hit
-        if (p === active()) {
-          stopRetreat()
-          s.secondShell = false
-        }
+        if (p === active()) s.secondShell = false
         if (!p.hp) s.lost.push(p.name)
         // Push away from the blast centre. An exact overlap keeps the old vertical launch.
         const nx = d ? (p.x - x) / d : 0
@@ -445,14 +451,8 @@ const Tide = (() => {
         const kick = opening() ? 42 : weapons[item].kick
         p.vx = clamp(p.vx + nx * kick * f, -215, 215)
         p.vy = ny * weapons[item].lift * f
-        p.knocked = p.hp > 0
-        p.stride = 0
-        p.flip = 0
-        p.queue = 0
-        p.takeoff = null
+        beginKnockback(p)
         p.ground = false
-        clearSteps(p)
-        p.jumpKind = ''
         event('hurt', p.x, p.y - 58, hit, players.indexOf(p))
       }
       if (s.crate && Math.hypot(s.crate.x - x, s.crate.y - y) < r) s.crate = null
@@ -619,6 +619,62 @@ const Tide = (() => {
     function slideSpeed(p, vx) {
       p.vx = Math.abs(vx) < impact.stop ? 0 : limitImpact(vx)
       p.knocked = p.vx !== 0
+    }
+    function pushBody(p, dx, dy) {
+      const vx = p.vx + p.stride + dx, vy = p.vy + dy
+      if (p.ground && vy >= -impact.stop) {
+        if (!p.knocked && Math.abs(dx) < impact.stop) return
+        beginKnockback(p)
+        slideSpeed(p, vx)
+      } else {
+        beginKnockback(p)
+        p.ground = false
+        p.vx = limitImpact(vx)
+        p.vy = vy
+      }
+    }
+    // One impulse per contact. Walking and jumping alone never start a chain.
+    const contacts = new Set()
+    function collidePlayers() {
+      if (!players.some(p => p.hp && p.knocked)) {
+        if (contacts.size) contacts.clear()
+        return
+      }
+      for (let i = 0; i < players.length; i++) {
+        const a = players[i]
+        for (let j = i + 1; j < players.length; j++) {
+          const b = players[j], key = i * players.length + j
+          if (!a.hp || !b.hp || (!a.knocked && !b.knocked)) continue
+          const dx = b.x - a.x, dy = b.y - a.y, distance2 = dx * dx + dy * dy
+          // Clear a terrain step before a bounce counts as a new hit.
+          if (contacts.has(key)) {
+            if (distance2 > (bodyDiameter + gait.step) ** 2) contacts.delete(key)
+            continue
+          }
+          if (!distance2 || distance2 > bodyDiameter ** 2) continue
+          const d = Math.sqrt(distance2)
+          const nx = dx / d, ny = dy / d
+          const fromA = (a.vx + a.stride) * nx + a.vy * ny
+          const fromB = -(b.vx + b.stride) * nx - b.vy * ny
+          const closing = fromA + fromB
+          const incoming = (a.knocked && fromA > 0) || (b.knocked && fromB > 0)
+          if (!incoming || closing < impact.stop) continue
+          // A thin wall or platform between the centres blocks the hit.
+          let step = 1
+          while (step < d && !solid(a.x + nx * step, bodyY(a) + ny * step)) step++
+          if (step < d) continue
+
+          // Equal masses exchange speed along the contact normal. The floor
+          // absorbs the downward part of a shove against a grounded player.
+          const pinned = (ny > 0 ? b.ground : a.ground) ? ny * ny : 0
+          const rebound = impact.body + (impact.floor - impact.body) * pinned
+          const impulse = (1 + rebound) * closing / (2 - pinned)
+          pushBody(a, -impulse * nx, -impulse * ny)
+          pushBody(b, impulse * nx, impulse * ny)
+          contacts.add(key)
+          event('bump', a.x + dx / 2, bodyY(a) + dy / 2, closing, fromA > fromB ? j : i)
+        }
+      }
     }
     function slide(p) {
       const slope = floorSlope(p)
@@ -1099,6 +1155,7 @@ const Tide = (() => {
     function tick() {
       if (s.phase === 'end') return
       for (const p of players) move(p)
+      collidePlayers()
       if (s.crate) {
         if (!solid(s.crate.x, s.crate.y)) s.crate.y += 2
         if (s.crate.y > s.tide) s.crate = null

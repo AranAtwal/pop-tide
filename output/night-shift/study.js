@@ -162,7 +162,7 @@
       if(!reduced){
         const st=f.state, p=st.players[st.turn], shots=st.shots
         const b=shots[Math.floor(shots.length/2)]
-        const hit=f.events.find(e=>e.k==='hurt')
+        const hit=f.events.find(e=>e.k==='hurt'||e.k==='bump')
         if(hit)replay.follow=hit.player
         const victim=st.players[replay.follow]
         const goal=b?.item===AIRSTRIKE?{x:b.x,y:475}:b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:victim||st.changes.at(-1)||p
@@ -228,6 +228,15 @@
       if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
+    if(k==='bump'){
+      if(!reduced){
+        for(let i=0;i<7;i++){
+          const a=i*PI*2/7-.5, speed=83+Math.min(65,v*.3)
+          sparks.push({x,y,vx:cos(a)*speed,vy:sin(a)*speed,gravity:0,life:.115,color:i%2?F:Y})
+        }
+      }
+      if(followFlight)focus={x:e.x,y:e.y}
+    }
     if(k==='rebound'&&!reduced)burst(x,y,7,['#ffdb86','#b35832','#fee8cd'],48,35,230)
     if(['blink','grow','bonus'].includes(k)){
       burst(x,y,21,k==='grow'?['#99e34a','#74bb46']:[F,'#63efff',Y],68,45,170)

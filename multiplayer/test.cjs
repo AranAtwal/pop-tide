@@ -30,7 +30,10 @@ async function checkRing(pages, side, planted=false) {
     await page.waitForFunction(({side,planted})=>{
       const p=who(), at=planted?s.shots[0]:game.placement(p.x+side,p.y,Tide.DYNAMITE)
       if (!at || window.ringDots?.length!==72 || (!planted && s.dynamiteSide!==side)) return false
-      const [x,y]=window.ringDots[0]
+      // The network state can arrive one frame before the canvas repaints.
+      // The preview and planted charge share a centre until the host moves.
+      const [x,y,color]=window.ringDots[0]
+      if (planted && color!=='#ff7959') return false
       return x===Math.round((at.x+Tide.damageRange(Tide.DYNAMITE))/2) && y===Math.round(at.y/2)
     },{side,planted},{timeout:3500})
     return page.evaluate(()=>window.ringDots)
