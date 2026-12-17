@@ -1,5 +1,4 @@
 body{background:#0c0a19}
-.night .logo,#tray{display:none}
 .night nav{top:.8cqw;right:.9cqw;gap:.32cqw}
 .night nav button,.night #tools button,.night #tray{
   color:#fff2cb;background:#16122ce8;
@@ -23,7 +22,6 @@ box-shadow:inset 0 .17cqw #a87542,0 .16cqw #0b081b}
 .night #tools button:nth-child(5),.night #tools button:nth-child(3){margin-left:.42cqw}
 .night #tools button:disabled.selected{opacity:1}
 .night #tools button:disabled:not(.selected){cursor:default}
-main:not(.night) #tools button {width:6.35cqw}
 .night dialog:has(table){width:min(590px,92vw)}
 .night dialog:has(table) p{margin:.6em 0}
 .night nav button:hover,.night #tools button:hover,.night #tray:hover{background:#513763;border-color:#ffe88a}
@@ -33,5 +31,5 @@ main:not(.night) #tools button {width:6.35cqw}
 .night dialog h1,.night dialog button{font-family:'Consolas',monospace;font-weight:900}
 .night dialog button:not(.primary),.night dialog input,.night dialog select{background:#343152}
 .night dialog p{font-size:15px}
-.night.reviewing #menu,.night.reviewing #help,.night.reviewing #compare{display:none}
+.night.reviewing #menu,.night.reviewing #help{display:none}
 #review[hidden]{display:none}

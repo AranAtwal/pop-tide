@@ -82,6 +82,8 @@ const Tide = (() => {
   }
   // Positioning and retreat share the same ground speed.
   const gait = { walk: 64, step: 4, turnTicks: 10, recoverTicks: 6, tapTicks: 23, quickTicks: 7 }
+  // Only weapon impacts use these speeds (px/s) and energy losses.
+  const impact = { floor: 0.38, wall: 0.48, glide: 0.82, friction: 0.34, stop: 12 }
   // Horizontal, vertical launch speeds in world pixels per second.
   const jumps = {
     forward: [230, 362],
@@ -116,6 +118,7 @@ const Tide = (() => {
       dir: x < W / 2 ? 1 : -1,
       angle: 37,
       ground: true,
+      knocked: false,
       pivot: 0,
       edge: 0,
       crossEdge: false,
@@ -436,6 +439,7 @@ const Tide = (() => {
         const kick = opening() ? 42 : weapons[item].kick
         p.vx = clamp(p.vx + nx * kick * f, -215, 215)
         p.vy = ny * weapons[item].lift * f
+        p.knocked = p.hp > 0
         p.stride = 0
         p.flip = 0
         p.queue = 0
@@ -591,6 +595,57 @@ const Tide = (() => {
       for (let down = -gait.step; down <= depth; down++) if (solid(x, y + down)) return true
       return false
     }
+    // Sample the crater floor from the live mask. Ignore gaps and tall walls
+    // so a ledge doesn't act like a ramp into the sea.
+    function floorSlope(p) {
+      function offset(x) {
+        for (let h = -6; h <= 6; h++) {
+          if (solid(x, p.y + h) && !solid(x, p.y + h - 1)) return h
+        }
+        return 0
+      }
+      return (offset(p.x + 4) - offset(p.x - 4)) / 8
+    }
+    function limitImpact(vx) {
+      const limit = opening() ? 42 : 215
+      return clamp(vx, -limit, limit)
+    }
+    function slideSpeed(p, vx) {
+      p.vx = Math.abs(vx) < impact.stop ? 0 : limitImpact(vx)
+      p.knocked = p.vx !== 0
+    }
+    function slide(p) {
+      const slope = floorSlope(p)
+      const speed = p.vx + g * dt * slope / (1 + slope * slope)
+      slideSpeed(p, Math.sign(speed) * Math.max(0, Math.abs(speed) - impact.friction * g * dt))
+    }
+    function landImpact(p) {
+      const slope = floorSlope(p), scale = 1 + slope * slope
+      // Project onto the slope. Only a hard, inward hit leaves the ground again.
+      const along = (p.vx + slope * p.vy) / scale * impact.glide
+      const inward = (p.vy - slope * p.vx) / Math.sqrt(scale)
+      if (inward > 200) {
+        const away = inward * impact.floor / Math.sqrt(scale)
+        const vy = along * slope - away
+        if (vy < -impact.stop) {
+          p.vx = limitImpact(along + slope * away)
+          p.vy = vy
+          event('rebound', p.x, p.y, inward)
+          return
+        }
+      }
+      p.ground = true
+      p.vy = 0
+      slideSpeed(p, along)
+    }
+    function hitsCeiling(p, dest) {
+      if (!p.knocked) return solid(p.x, dest - 32)
+      for (let y = Math.floor(p.y) - 32; y >= Math.floor(dest) - 32; y--) {
+        if (solid(p.x, y)) return true
+      }
+      return false
+    }
+    const settled = p => !p.hp || (p.ground && !p.knocked)
     function move(p) {
       if (!p.hp) return
       const control = (s.phase === 'aim' || canRetreat()) && p === active()
@@ -615,11 +670,14 @@ const Tide = (() => {
           moving = 0
         }
       }
+      if (p.ground && p.knocked) slide(p)
       if (p.ground) p.stride = moving * gait.walk
       const before = p.x
       const dx = (p.stride + p.vx) * dt
-      if (dx) {
-        const next = clamp(p.x + dx, 2, W - 2)
+      // Sweep fast knockback through thin walls one terrain pixel at a time.
+      const steps = p.knocked ? Math.ceil(Math.abs(dx)) : 1
+      for (let i = 0; dx && i < steps; i++) {
+        const next = clamp(p.x + dx / steps, 2, W - 2)
         // Solidity uses whole pixels. Include the last fraction of upward travel
         // so a single sloping pixel at takeoff cannot cancel horizontal motion.
         const step = p.ground ? gait.step : p.vy < 0 ? Math.min(3, Math.ceil(-p.vy * dt)) : 0
@@ -629,21 +687,30 @@ const Tide = (() => {
           p.x = next
           if (p.ground) p.y -= up
         } else {
-          p.vx = 0
+          if (p.knocked && Math.abs(p.vx) > 60) {
+            event('rebound', p.x, bodyY(p), Math.abs(p.vx))
+            p.vx *= -impact.wall
+          } else p.vx = 0
           p.stride = 0
+          break
         }
       }
       p.walking = !!moving && p.x !== before
       if (p.walking) p.distance += Math.abs(p.x - before)
-      p.vx *= p.ground ? 0.9 : 0.997
+      if (!p.ground) p.vx *= 0.997
+      else if (!p.knocked) p.vx *= 0.9
       p.vy += g * dt
       const dest = p.y + p.vy * dt
       // Sweep the whole vertical step. A thin ledge must still catch a falling player.
       let foot = Math.floor(p.y)
       const bottom = dest + (p.ground && dx ? gait.step : 0)
       while (foot <= bottom && !solid(p.x, foot)) foot++
-      if (p.vy < 0 && solid(p.x, dest - 32)) p.vy = 0
-      else if (p.vy >= 0 && foot <= bottom) {
+      if (p.vy < 0 && hitsCeiling(p, dest)) {
+        if (p.knocked && p.vy < -90) {
+          event('rebound', p.x, p.y - 32, -p.vy)
+          p.vy *= -impact.floor
+        } else p.vy = 0
+      } else if (p.vy >= 0 && foot <= bottom) {
         p.stride = 0
         p.flip = 0
         // A voluntary jump earns its own height back. Only a real drop hurts.
@@ -661,10 +728,14 @@ const Tide = (() => {
           }
         }
         p.y = foot
-        if (!p.ground) p.recovery = gait.recoverTicks
-        p.ground = true
+        const landed = !p.ground
         p.jumpKind = ''
-        p.vy = 0
+        if (landed && p.knocked && p.hp) landImpact(p)
+        else {
+          p.ground = true
+          p.vy = 0
+        }
+        if (landed && p.ground) p.recovery = gait.recoverTicks
       } else {
         p.y = dest
         if (p.ground) {
@@ -1063,7 +1134,7 @@ const Tide = (() => {
         if (!s.shots.length) {
           // The second shell is part of the same turn, even if the first missed.
           if (s.secondShell && active().hp && opponents().length) {
-            if ((s.delay -= dt) > 0 || players.some(q => q.hp && !q.ground)) return
+            if ((s.delay -= dt) > 0 || !players.every(settled)) return
             s.phase = 'aim'
             s.clock = 6
             s.age = 0
@@ -1074,7 +1145,7 @@ const Tide = (() => {
           const miss = (s.result === 'WIDE' || s.result === 'SPLASH') && !s.lost.length && !s.turnDamage
           settle(miss ? 0.55 : 1)
         }
-      } else if ((s.delay -= dt) <= 0 && players.every((p) => !p.hp || p.ground)) advance()
+      } else if ((s.delay -= dt) <= 0 && players.every(settled)) advance()
     }
     return {
       s,

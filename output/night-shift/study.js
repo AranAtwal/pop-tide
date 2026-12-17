@@ -1,44 +1,10 @@
-// Presentation adapter loaded after the unmodified local game. V shows its standard renderer.
+// Night Shift live view and local replays.
 ;(() => {
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
   const {SHOTGUN,DYNAMITE,AIRSTRIKE,raid}=Tide
-  const originalPaint=paintGame, originalFrame=frame
+  const liveFrame=frame
   const solo={count:6,humans:1,map:1,seed:54565,time:35}
-  const classicAim=aimGuide,classicIcon=icon
-  icon=function(i,x,y,z=1,rot=0){
-    if(i===2||i===3||i===4&&x===0&&y===-29)return classicIcon(i===2?3:4,x,y,z,rot)
-    const b=s.shots.find(q=>q.x===x&&q.y===y)
-    if(b&&i===SHOTGUN)return oval(x,y,6,4,Y,2)
-    if(b&&i===AIRSTRIKE){
-      if(b.age>=b.release)oval(x,y,9,16,'#485376',3)
-      return
-    }
-    if(b&&i===DYNAMITE){
-      y-=14
-      text(Math.ceil(Tide.weapons[i].fuse-b.age),x,y-22,20,white,4)
-    }
-    if(b)rot=i?b.rotation||0:Math.atan2(b.vy,b.vx)
-    c.save();c.translate(x,y);c.rotate(rot);c.imageSmoothingEnabled=false
-    c.drawImage(icons[i],-24*z,-24*z,48*z,48*z)
-    c.restore()
-  }
-  aimGuide=function(p){
-    if(s.item<2)return classicAim(p)
-    if(s.item===SHOTGUN){
-      const a=p.angle*PI/180
-      icon(SHOTGUN,p.x+p.dir*29,p.y-20,.9,p.dir>0?-a:PI+a)
-      oval(p.x+p.dir*cos(a)*120,p.y-20-sin(a)*120,11,11,Y,3)
-      return
-    }
-    if(!myTurn())return
-    const {x,y}=world(),pt=game.placement(x,y,s.item)
-    if(!pt)text('×',x,y,44,'#ff4b50',4)
-    else if(s.item===AIRSTRIKE)for(const b of Tide.drops(pt.x))oval(b.x,pt.y,10,10,Y,3)
-    else if(s.item===DYNAMITE)icon(DYNAMITE,pt.x,pt.y-15)
-    else if(s.item===3)oval(x,y,96,19,'#aeef60',3)
-    else icon(2,pt.x,pt.y-22)
-  }
   // Sample shots use the live simulation and mouse charge curve on the opening island.
   function openingShot(item){
     const demo=Tide.make(solo),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
@@ -72,40 +38,23 @@
     return {frames,example:true}
   }
   const samples=[]
-  let classic=false,fold=false,activeGame,grounded=[],lastSerial=0,patched=0
+  let fold=false,activeGame,grounded=[],lastSerial=0,patched=0
   let sparks=[],hits=[],shocks=[],kick=0,rattle=0,step=0,alarmAt=-10,lastTurn=-1
   let capture=null,clip=null,replay=null,flyover=null
   let smoke=[],pullback=0
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
-  function useLook(){
-    main.classList.toggle('night',!classic)
-    main.classList.toggle('fold',fold)
-    $('tray').textContent=fold?'+':'−'
-    $('compare').textContent=classic?'Night Shift  [V]':'Original  [V]'
-    for(const [i,b] of buttons.entries()){
-      const pic=b.querySelector('canvas'),p=pic.getContext('2d')
-      p.clearRect(0,0,96,96)
-      if(classic){
-        c=p;icon(i,48,49,1.9);c=ctx
-      }else{
-        p.imageSmoothingEnabled=false
-        p.save();p.translate(48,50);p.rotate(i===0||i===SHOTGUN ? -.55 : i===1 ? .23 : 0)
-        p.drawImage(icons[i],-48,-48,96,96);p.restore()
-      }
-    }
-    effects=[];trail=[];shake=0
-  }
-  function toggle(){
-    if(replay)return
-    classic=!classic;useLook();voice.hush()
+  for(const [i,b] of buttons.entries()){
+    const p=b.querySelector('canvas').getContext('2d')
+    p.imageSmoothingEnabled=false
+    p.save();p.translate(48,50);p.rotate(i===0||i===SHOTGUN ? -.55 : i===1 ? .23 : 0)
+    p.drawImage(icons[i],-48,-48,96,96);p.restore()
   }
   function stash(){
-    if(classic||replay)return
+    if(replay)return
     fold=!fold;main.classList.toggle('fold',fold)
     $('tray').textContent=fold?'+':'−';tip=''
   }
   $('tray').onclick=stash
-  $('compare').onclick=toggle
   $('audio').addEventListener('click',()=>{if(muted)voice.hush()})
   let click
   canvas.addEventListener('pointerdown',e=>{click=e.button===2?coords(e):null})
@@ -118,11 +67,10 @@
   })
   window.addEventListener('keydown',e=>{
     if(panel.open||e.ctrlKey||e.altKey||e.metaKey)return
-    if(e.code==='KeyV'||e.code==='KeyI'||e.code==='KeyR'||replay){
+    if(e.code==='KeyI'||e.code==='KeyR'||replay){
       e.preventDefault();e.stopImmediatePropagation()
       if(e.repeat)return
       if(replay){if(e.code==='KeyR'||e.code==='Escape')leaveReplay();return}
-      if(e.code==='KeyV')toggle()
       if(e.code==='KeyI')stash()
       if(e.code==='KeyR')watch()
     }
@@ -173,7 +121,7 @@
     // through the landing when the player lets the turn continue.
     if(phase==='settle'&&s.delay<.82){
       clip=capture
-      if(s.delay<.27)capture=null
+      if(s.delay<.27&&!players.some(p=>p.hp&&p.knocked))capture=null
     }
   }
   function watch(){
@@ -184,8 +132,7 @@
       clip=samples[s.item]??=openingShot(s.item)
     }
     release();audioStart()
-    replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},classic,example:clip.example}
-    if(classic){classic=false;useLook()}
+    replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},example:clip.example}
     zoom=1;cx=800;cy=450
     $('review').textContent='Exit  [R]'
     main.classList.add('reviewing')
@@ -196,16 +143,16 @@
   function leaveReplay(){
     if(!replay)return
     ;({cx,cy,zoom}=replay.view)
-    classic=replay.classic;replay=null
+    replay=null
     main.classList.remove('reviewing')
     $('review').textContent=clip.example?'Watch shot  [R]':'Replay  [R]'
     voice.hush();copyIsland(live,island);resetVisuals()
-    patched=s.changes.length;lastSerial=s.serial;useLook()
+    patched=s.changes.length;lastSerial=s.serial
     last=performance.now()
   }
   $('review').onclick=watch
   frame=function(t){
-    if(!replay)return originalFrame(t)
+    if(!replay)return liveFrame(t)
     replay.time+=Math.max(0,Math.min(.1,(t-last)/1000))*.78
     last=t
     const {frames}=replay
@@ -281,6 +228,7 @@
       if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
+    if(k==='rebound'&&!reduced)burst(x,y,7,['#ffdb86','#b35832','#fee8cd'],48,35,230)
     if(['blink','grow','bonus'].includes(k)){
       burst(x,y,21,k==='grow'?['#99e34a','#74bb46']:[F,'#63efff',Y],68,45,170)
       if(k==='bonus')shocks.push({x,y,r:9,age:0,kind:k})
@@ -494,12 +442,18 @@
         rec.land=1;voice.event({k:'land'},st)
         burst(p.x/2,p.y/2,6,['#ffdd57','#974739'],34,23,180)
       }
+      if(p.knocked&&p.ground&&!reduced){
+        if(rec.skid==null||Math.abs(p.x-rec.skid)>=10){
+          rec.skid=p.x
+          burst(p.x/2-5*Math.sign(p.vx),p.y/2-1,3,['#fbdd97','#a55436'],24,14,170)
+        }
+      }else rec.skid=null
       rec.ground=p.ground;rec.land=Math.max(0,rec.land-d*6)
       const q=st.shots.reduce((best,b)=>!best||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(best.x-p.x,best.y-p.y)?b:best,null)
       const alarm=q&&Math.hypot(q.x-p.x,q.y-p.y+20)<153&&q.age>.27
       if(alarm&&(t-alarmAt)>1.6){voice.call(i,true);alarmAt=t}
       const look=q?[(q.x-p.x)/54,(q.y-p.y+20)/55]:active?[p.dir,-p.angle/60]:[(st.players[st.turn].x-p.x)/200,0]
-      const hurt=hits.some(q=>q.id===i&&q.age<.84)
+      const hurt=p.knocked||hits.some(q=>q.id===i&&q.age<.84)
       night.actor(p,i,t,{active,walking,running,alarm,hurt,recoil:active?kick:0,landed:rec.land,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
     })
@@ -733,7 +687,7 @@
     ui(st,t)
     ctx.imageSmoothingEnabled=false;ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
   }
-  paintGame=function(t,d){
+  window.paintGame=function(t,d){
     night.syncInput?.()
     if(activeGame!==game){
       activeGame=game;capture=null;clip=s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
@@ -745,20 +699,9 @@
     if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
     $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     patch(s)
-    if(classic){
-      originalPaint(t,d)
-      updateTray(s)
-      if(retreating()){
-        const {status,color,hint}=escapeInfo(s)
-        text(status+'    /    '+hint,800,161,22,color,4)
-      }
-      if(s.secondShell&&s.phase==='aim')text('One shell left',800,165,25,Y,4)
-      return
-    }
-    lastEvent=lastSerial
     draw(s,t,d,events)
   }
   // The same six-player seed as the earlier comparison. Start a fresh local match with Match.
   start(solo)
-  useLook()
+  requestAnimationFrame(frame)
 })()

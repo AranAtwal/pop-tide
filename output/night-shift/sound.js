@@ -89,6 +89,9 @@ night.voice = (() => {
     }else if(k==='splash'){
       note('noise',1800,220,.53,.51)
       for(let j=0;j<5;j++)note('sine',250+21*j,630+31*j,.18,.11,.08+j*.08)
+    }else if(k==='rebound'){
+      const level=Math.min(1,v/420)
+      note('noise',820,220,.09,.09*level);note('sine',186,69,.11,.12*level)
     }else if(k==='land'){
       note('noise',535,160,.13,.13);note('sine',160,70,.135,.095)
     }else if(k==='bonus'||k==='blink'||k==='grow'){

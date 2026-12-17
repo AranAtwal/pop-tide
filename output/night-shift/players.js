@@ -265,6 +265,7 @@
     else if(!p.ground&&p.jumpKind==='forward')g.rotate(.23*p.dir)
     else if(!p.ground&&p.jumpKind==='hop')g.rotate(-.27*p.dir)
     else if(hurt&&!p.ground)g.rotate(p.vx<0?-.57:.57)
+    else if(p.knocked&&p.ground)g.rotate(-.32*Math.sign(p.vx))
     g.scale(dir,1)
     g.drawImage(sprite.canvas,-48,-48)
     g.restore()

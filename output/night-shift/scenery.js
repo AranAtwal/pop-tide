@@ -1,4 +1,6 @@
-// Artwork for the standalone study. The theatre is 800 x 450, with a 2:1 mapping to simulation pixels.
+// Night Shift draws at 800 x 450 with two simulation pixels per art pixel.
+const { W, H, clamp, rng, items, colors, maps } = Tide
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d')
 const night = (() => {
   const black='#120e21', cream='#fff5ca', sun='#ffdc57'
   const make=(w=800,h=450)=>{
