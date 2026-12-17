@@ -12,6 +12,7 @@
   }
   let tracking = false
   let pointerGame, pointerTurn
+  let lastSide = 0
 
   // A second direction takes priority immediately, including during escape.
   // Releasing it resumes the direction that is still held.
@@ -35,6 +36,13 @@
   // even if the target hasn't moved since the player jumped or walked.
   night.syncInput = () => {
     if (game !== pointerGame || s.n !== pointerTurn) tracking = false
+    // Placement only needs a side. Facing can differ while walking or turning.
+    if (online && myTurn() && s.item === DYNAMITE) {
+      const side = world().x >= who().x ? 1 : -1
+      // A quick switch away and back can fit between two snapshots.
+      if (side !== lastSide || s.dynamiteSide === 0) cmd('dynamiteSide',side)
+      lastSide = side
+    } else lastSide = 0
     if (held && !s.power && (!online || !myTurn())) {
       held = false
       if (retreating()) movement()

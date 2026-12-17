@@ -57,6 +57,8 @@ function broadcast(r) {
 }
 function valid({ type, a, b }) {
   switch (type) {
+    case 'dynamiteSide':
+      return a === -1 || a === 1
     case 'tilt':
     case 'move':
       return [-1, 0, 1].includes(a)

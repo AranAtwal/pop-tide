@@ -304,11 +304,19 @@
     if(dx)line(x+Math.sign(dx)*7,y-12,x+dx*.73,y+dy,'#ffeb9a')
     print((Math.ceil(left*10-1e-8)/10).toFixed(1),x+dx,y+dy,left<=1?'#ff6459':Y,1,1)
   }
-  function aim(p,t,s){
+  function dynamitePreview(st){
+    if(replay||st.item!==DYNAMITE||st.phase!=='aim')return null
+    const p=st.players[st.turn]
+    if(!p.ground||p.prep)return null
+    if(myTurn())return game.placement(world().x,p.y,DYNAMITE)
+    if(!online||!st.dynamiteSide)return null
+    return game.placement(p.x+st.dynamiteSide,p.y,DYNAMITE)
+  }
+  function aim(p,t,s,preview){
     if(!p.ground || (p.walking&&s.item!==DYNAMITE) || p.prep) return
     if(s.item>=2&&s.item!==SHOTGUN){
-      if(!myTurn()||replay)return
-      const {x,y}=world(),pos=game.placement(x,y,s.item)
+      if(replay||(!myTurn()&&!preview))return
+      const {x,y}=world(),pos=s.item===DYNAMITE?preview:game.placement(x,y,s.item)
       if(!pos)print('X',s.item===DYNAMITE?p.x/2+(x>=p.x?17:-17):x/2,s.item===DYNAMITE?p.y/2-7:y/2,'#ff4435',2)
       else if(s.item===AIRSTRIKE){
         // Five drop lines stop at the first layer of cover. Show the row even over water.
@@ -378,13 +386,12 @@
       if(p.last)rect(left+2+68*p.last,top,1,8,F)
     }
   }
-  function tagSet(st,t,{scale=1,left=0,top=0}={}){
+  function tagSet(st,t,preview,{scale=1,left=0,top=0}={}){
     const busy=st.players.filter(p=>p.hp).map(p=>[
       left+p.x*.5*scale,top+(p.y*.5-11)*scale,28*scale,27*scale
     ])
     if(st.item===DYNAMITE){
-      const preview=st.phase==='aim'&&!replay&&myTurn()&&!who().prep&&who().ground
-      const at=preview?game.placement(world().x,world().y,DYNAMITE):st.shots[0]
+      const at=preview||st.shots[0]
       if(at){
         const x=left+at.x*scale/2,y=top+at.y*scale/2,[dx,dy]=timerOffset(st,x,y)
         busy.push([x+dx,y+dy,22,14],[x,y-8,16,17])
@@ -631,8 +638,9 @@
     if(charge?.item===DYNAMITE)dangerRing(charge.x/2,charge.y/2,outsideCharge(st)?safeGreen:dangerRed)
     explosions(d)
     players(st,t,d)
-    if(camera.scale>=1)tagSet(st,t)
-    if(st.phase==='aim')aim(st.players[st.turn],t,st)
+    const preview=dynamitePreview(st)
+    if(camera.scale>=1)tagSet(st,t,preview)
+    if(st.phase==='aim')aim(st.players[st.turn],t,st,preview)
     particles(d)
     if(flyover!==null){
       const b=st.shots[0]
@@ -678,7 +686,7 @@
     g.drawImage(view.canvas,left,top,800*scale,450*scale)
     if(scale<1){
       night.waves(t,top+st.tide*.5*scale)
-      tagSet(st,t,camera)
+      tagSet(st,t,preview,camera)
     }
     skyShot(st,t,d,camera)
     const b=st.shots[0]

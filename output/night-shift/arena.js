@@ -158,6 +158,7 @@ const Tide = (() => {
       turnDamage: 0,
       changes: [],
       item: 0,
+      dynamiteSide: 0,
       secondShell: false,
       tilt: 0,
       tiltAge: 0,
@@ -312,7 +313,11 @@ const Tide = (() => {
       if (type === 'jump' || type === 'flip') {
         prepare(p, type === 'flip' ? 'flip' : a || 'forward')
       }
+      if (type === 'dynamiteSide' && s.item === DYNAMITE && (a === -1 || a === 1)) {
+        s.dynamiteSide = a
+      }
       if (type === 'select' && !s.secondShell && !s.power && Number.isInteger(a) && p.ammo[a] && !(a === 3 && s.grew)) {
+        if (s.item !== a) s.dynamiteSide = 0
         s.item = a
         p.last = p.lastPower[a] || 0
       }
@@ -819,6 +824,7 @@ const Tide = (() => {
       s.started = true
       s.age = 0
       s.item = 0
+      s.dynamiteSide = 0
       s.secondShell = false
       active().last = active().lastPower[0]
       s.grew = false
