@@ -132,7 +132,7 @@
       clip=samples[s.item]??=openingShot(s.item)
     }
     release();audioStart()
-    replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},example:clip.example}
+    replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},example:clip.example,grounded}
     zoom=1;cx=800;cy=450
     $('review').textContent='Exit  [R]'
     main.classList.add('reviewing')
@@ -142,20 +142,31 @@
   }
   function leaveReplay(){
     if(!replay)return
+    const livePoses=replay.grounded
     ;({cx,cy,zoom}=replay.view)
     replay=null
     main.classList.remove('reviewing')
     $('review').textContent=clip.example?'Watch shot  [R]':'Replay  [R]'
     voice.hush();copyIsland(live,island);resetVisuals()
+    grounded=livePoses
     patched=s.changes.length;lastSerial=s.serial
     last=performance.now()
   }
   $('review').onclick=watch
   frame=function(t){
     if(!replay)return liveFrame(t)
-    replay.time+=Math.max(0,Math.min(.1,(t-last)/1000))*.78
+    const step=Math.max(0,Math.min(.1,(t-last)/1000))*.78
+    replay.time+=step
     last=t
     const {frames}=replay
+    // The turn can change on the tick a skid stops. Let the sprite stand
+    // during the existing end hold without recording the next player's turn.
+    if(replay.pos===frames.length&&grounded.some(r=>r?.ground&&r.pose)){
+      const f=frames.at(-1)
+      replay.rest??={...f.state,players:f.state.players.map(p=>
+        p.knocked&&p.ground?{...p,knocked:false,vx:0}:p)}
+      draw(replay.rest,f.t+(replay.time-f.at)*1000,step,[])
+    }
     while(replay.pos<frames.length&&frames[replay.pos].at<=replay.time){
       const f=frames[replay.pos++]
       // Lead the projectile, then follow the victim through the landing.
@@ -439,6 +450,39 @@
       }
     }
   }
+  // A pose belongs to this view, never to the player in the simulation.
+  // Live play, room snapshots and replays all supply the same velocities.
+  function tumble(p,pose,d,damage){
+    if(!p.knocked&&!pose&&!damage)return null
+    if(!pose){
+      const side=Math.sign(p.vx)||-p.dir
+      const force=clamp(Math.max(Math.hypot(p.vx,p.vy)/280,damage/52),0,1)
+      pose={angle:side*force*.32,spin:side*(1+10*force),squash:0,vx:p.vx,vy:p.vy}
+    }
+    pose.squash=Math.max(0,pose.squash-d*9)
+    if(p.ground){
+      // Keep the boots ahead of a skid, then take the short way back upright.
+      const lean=-Math.sign(p.vx)*(.39+Math.min(.55,Math.abs(p.vx)/260))
+      const delta=lean-pose.angle
+      const turn=Math.atan2(sin(delta),cos(delta))
+      if(!p.knocked&&Math.abs(turn)<.025)return null
+      pose.angle+=clamp(turn*(1-Math.exp(-23*d)),-19*d,19*d)
+      pose.spin=0
+    }else{
+      // A rebound can reverse velocity without a single grounded frame.
+      if(pose.vy-p.vy>90||Math.abs(pose.vx-p.vx)>85){
+        pose.squash=1
+        pose.spin=(Math.sign(p.vx)||Math.sign(pose.spin))*
+          Math.min(8,2.5+Math.hypot(p.vx,p.vy)/40)
+      }
+      if(!pose.spin)pose.spin=(Math.sign(p.vx)||-p.dir)*4
+      const drag=Math.exp(-.48*d)
+      pose.angle+=pose.spin*(1-drag)/.48
+      pose.spin*=drag
+    }
+    pose.vx=p.vx;pose.vy=p.vy
+    return pose
+  }
   function players(st,t,d){
     st.players.forEach((p,i)=>{
       if(!p.hp)return
@@ -469,8 +513,11 @@
       const alarm=q&&Math.hypot(q.x-p.x,q.y-p.y+20)<153&&q.age>.27
       if(alarm&&(t-alarmAt)>1.6){voice.call(i,true);alarmAt=t}
       const look=q?[(q.x-p.x)/54,(q.y-p.y+20)/55]:active?[p.dir,-p.angle/60]:[(st.players[st.turn].x-p.x)/200,0]
-      const hurt=p.knocked||hits.some(q=>q.id===i&&q.age<.84)
-      night.actor(p,i,t,{active,walking,running,alarm,hurt,recoil:active?kick:0,landed:rec.land,look,
+      const hit=hits.find(q=>q.id===i&&q.age<.84)
+      const hurt=p.knocked||!!hit
+      const inControl=walking||p.prep||(!p.knocked&&(!p.ground||(active&&st.phase==='aim')))
+      rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
+      night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:rec.pose,recoil:active&&!rec.pose?kick:0,landed:rec.land,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
     })
   }

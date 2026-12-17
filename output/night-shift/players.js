@@ -133,16 +133,20 @@
     rect(x-1,y-14,2,7,'#ffdf94')
   }
   function actor(p,i,t,state){
-    const {active,walking,running,alarm,hurt,recoil,landed,look,phase,charge,item}=state
+    const {active,walking,running,alarm,hurt,pose,recoil,landed,look,phase,charge,item}=state
     const [color,shadow,lit]=shades[i]
     const step=Math.floor(p.distance*6/28)%6
-    const bounce=walking?(running?[0,2,3,0,2,3]:[0,1,2,0,1,2])[step]:Math.round(.52*Math.sin(t*4+i))
-    const dir=active||hurt?p.dir:Math.sign(look[0])||p.dir
+    const bounce=pose?0:walking?(running?[0,2,3,0,2,3]:[0,1,2,0,1,2])[step]:Math.round(.52*Math.sin(t*4+i))
+    const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const y=R(p.y/2)-10,x=R(p.x/2)
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
     const crouch=p.prep?1-p.prep.left/p.prep.ticks:0
     const clutch=R(2*charge)
     const panic=alarm||hurt||(!p.ground&&p.vy>320)
+    const rolling=pose&&!p.ground&&Math.abs(pose.spin)>3,skidding=pose&&p.ground&&p.knocked
+    const kick=rolling?R(2.5*Math.sin(2*pose.angle)):0
+    const lag=rolling?R(pose.spin*dir*.46):0
+    const impact=pose?Math.max(landed,pose.squash):0
     if(p.ground)disc(x,y+10,9,1,'#20152eba')
     g=sprite
     night.target(g)
@@ -188,17 +192,23 @@
       g.restore()
     }
     for(let d of [-1,1]){
-      const u=d*(4+(walking?R((running?6:4)*Math.cos(step*Math.PI/3)):0))
-      const v=p.ground?8-(walking?R(3*Math.max(0,d*Math.sin(step*Math.PI/3))):0):p.jumpKind==='up'?9:8+d*2
+      let u=d*4,v=8
+      if(rolling){
+        u=d*(6+kick);v-=d*kick
+        line(d*4,4,u,v,K,3);line(d*4,4,u,v,shadow)
+      }else if(walking){
+        u+=d*R((running?6:4)*Math.cos(step*Math.PI/3))
+        v-=R(3*Math.max(0,d*Math.sin(step*Math.PI/3)))
+      }else if(!p.ground)v=p.jumpKind==='up'?9:8+d*2
       disc(u,v,4,2,K);rect(u-2,v-1,5,2,'#844544');rect(u,v-1,3,1,'#efa552')
     }
-    const squash=Math.max(landed,crouch)
+    const squash=pose?0:Math.max(landed,crouch)
     g.translate(R(recoil*(item===1?2:-3))-clutch+(running?3:walking?1:0),-bounce+R(squash*3)+clutch)
     if(squash>.2)g.scale(1+squash*.24,1-squash*.34)
     // Paired antennae react to launch and landing. Every silhouette has its own crest.
     for(let d of [-1,1]){
-      const u=d*(i===4?9:6)-3+R(Math.sin(t*5+i)*1.2)-clutch*2-(running?5:0)
-      const v=(panic?-16:-13)+((i+d+2)%3)+R(landed*4)
+      const u=d*(i===4?9:6)-3+R(Math.sin(t*5+i)*1.2)-clutch*2-(running?5:lag)
+      const v=(panic?-16:-13)+((i+d+2)%3)+R(Math.max(impact,landed)*4+Math.abs(lag)*.5)
       line(-2+d*3,-5,u,v,K,2)
       disc(u,v,2,2,K);disc(u,v,1,1,color)
     }
@@ -229,7 +239,7 @@
       }
     }
     const eyes=panic?5:4
-    const blink=!panic&&((t+.47*i)%3.23<.105||landed>.5)
+    const blink=impact>.52||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
     for(let a of [0,7])disc(a,-3,eyes,eyes+1,K)
     for(let a of [0,7]){
       const h=eyes-(blink?3:0)
@@ -252,6 +262,13 @@
         line(side*5,2,u,v,K,2)
         disc(u,v,3,3,K);disc(u,v,2,2,color);rect(u,v-1,2,1,lit)
       }
+    }else if(rolling||skidding){
+      // Flail on the way round, then reach down to brace against the ground.
+      for(let side of [-1,1]){
+        const u=side*(skidding?9:12-kick),v=skidding?5:-2+side*kick*2
+        line(side*7,1,u,v,K,3);line(side*7,1,u,v,color)
+        disc(u,v,3,3,K);disc(u,v,2,2,color);rect(u,v-1,2,1,lit)
+      }
     }else if(!armed){
       const j=panic?R(3*Math.sin(t*27)):0
       disc(-7,panic?-6+j:4,3,3,K);disc(-7,panic?-6+j:4,2,2,color)
@@ -261,7 +278,12 @@
     g=screen
     night.target(g)
     g.save();g.translate(x,y)
-    if(p.flip)g.rotate(-p.flip*2*Math.PI*clamp((p.vy+Tide.jumps.flip[1])/750,0,1))
+    if(pose){
+      // Compress along the ground even when the character lands upside down.
+      g.translate(0,R(impact*2))
+      g.scale(1+impact*.16,1-impact*.23)
+      g.rotate(pose.angle)
+    }else if(p.flip)g.rotate(-p.flip*2*Math.PI*clamp((p.vy+Tide.jumps.flip[1])/750,0,1))
     else if(!p.ground&&p.jumpKind==='forward')g.rotate(.23*p.dir)
     else if(!p.ground&&p.jumpKind==='hop')g.rotate(-.27*p.dir)
     else if(hurt&&!p.ground)g.rotate(p.vx<0?-.57:.57)
