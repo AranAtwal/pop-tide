@@ -9,6 +9,7 @@ const Tide = (() => {
   const names = ['Pip', 'Mochi', 'Clover', 'Peach', 'Boba', 'Fizz']
   const colors = ['#ff786c', '#ffd454', '#63e7a8', '#ffa2cf', '#b8a2ff', '#63daf9']
   const maps = ['Breezy Bay', 'Skipper Isles', 'Hollow Hills']
+  const openingMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6
   const items = [
     ['Rocket Launcher', 'Explodes on impact. Wind bends the shot.'],
@@ -1164,6 +1165,6 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, gait, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp }
+  return { make, openingMatch, gait, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id),
   panel = $('panel')
 let game,
   s,
-  opts = { count: 2, humans: 1, map: 0, time: 35, seed: 32 },
+  opts = Tide.openingMatch || { count: 2, humans: 1, map: 0, time: 35, seed: 32 },
   tip = ''
 let followFlight = false,
   manualView = false,
@@ -452,10 +452,9 @@ function frame(t) {
   }
   requestAnimationFrame(frame)
 }
-if (window.paintGame) {
-  start(opts)
-  requestAnimationFrame(frame)
-}
+// Menus and blur handlers can run while the browser is still fetching artwork.
+start(opts)
+if (window.paintGame) requestAnimationFrame(frame)
 // Rooms use the same simulation on the host. Clients render authoritative snapshots.
 let roster = [],
   round = -1,
@@ -602,8 +601,7 @@ function connect() {
     $('leave').onclick = leave
   }
 }
-// Night Shift starts in a later script. Opening an invite needs the game
-// state in place before the dialog can release the local controls.
+// Open invitations after the remaining client scripts have loaded.
 document.addEventListener('DOMContentLoaded', () => {
   if (!location.protocol.startsWith('http')) return
   const code = new URLSearchParams(location.search).get('room')

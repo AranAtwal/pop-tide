@@ -4,7 +4,7 @@
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
   const {SHOTGUN,DYNAMITE,AIRSTRIKE,raid}=Tide
   const liveFrame=frame
-  const solo={count:6,humans:1,map:1,seed:54565,time:35}
+  const solo=Tide.openingMatch
   // Sample shots use the live simulation and mouse charge curve on the opening island.
   function openingShot(item){
     const demo=Tide.make(solo),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
@@ -701,7 +701,5 @@
     patch(s)
     draw(s,t,d,events)
   }
-  // The same six-player seed as the earlier comparison. Start a fresh local match with Match.
-  start(solo)
   requestAnimationFrame(frame)
 })()
