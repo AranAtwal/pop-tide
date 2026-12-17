@@ -24,7 +24,6 @@ jobs:
           path: _site
   publish:
     needs: build
-    if: github.event.repository.has_pages
     permissions:
       pages: write
       id-token: write
