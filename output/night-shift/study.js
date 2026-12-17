@@ -1,0 +1,764 @@
+// Presentation adapter loaded after the unmodified local game. V shows its standard renderer.
+;(() => {
+  const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
+  const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE,raid}=Tide
+  const originalPaint=paintGame, originalFrame=frame
+  const solo={count:6,humans:1,map:1,seed:54565,time:35}
+  const classicAim=aimGuide,classicIcon=icon
+  icon=function(i,x,y,z=1,rot=0){
+    if(i===2||i===3||i===4&&x===0&&y===-29)return classicIcon(i===2?3:4,x,y,z,rot)
+    const b=s.shots.find(q=>q.x===x&&q.y===y)
+    if(b&&i===SHOTGUN)return oval(x,y,6,4,Y,2)
+    if(b&&i===AIRSTRIKE){
+      if(b.age>=b.release)oval(x,y,9,16,'#485376',3)
+      return
+    }
+    if(b&&i===DYNAMITE){
+      y-=14
+      text(Math.ceil(Tide.weapons[i].fuse-b.age),x,y-22,20,white,4)
+    }
+    if(b)rot=i?b.rotation||0:Math.atan2(b.vy,b.vx)
+    c.save();c.translate(x,y);c.rotate(rot);c.imageSmoothingEnabled=false
+    c.drawImage(icons[i],-24*z,-24*z,48*z,48*z)
+    c.restore()
+  }
+  aimGuide=function(p){
+    if(s.item<2)return classicAim(p)
+    if(s.item===SHOTGUN){
+      const a=p.angle*PI/180
+      icon(SHOTGUN,p.x+p.dir*29,p.y-20,.9,p.dir>0?-a:PI+a)
+      oval(p.x+p.dir*cos(a)*120,p.y-20-sin(a)*120,11,11,Y,3)
+      return
+    }
+    if(!myTurn())return
+    const {x,y}=world(),pt=game.placement(x,y,s.item)
+    if(!pt)text('×',x,y,44,'#ff4b50',4)
+    else if(s.item===AIRSTRIKE)for(const b of Tide.drops(pt.x))oval(b.x,pt.y,10,10,Y,3)
+    else if(s.item===DYNAMITE)icon(DYNAMITE,pt.x,pt.y-15)
+    else if(s.item===3)oval(x,y,96,19,'#aeef60',3)
+    else icon(2,pt.x,pt.y-22)
+  }
+  // Sample shots use the live simulation and mouse charge curve on the opening island.
+  function openingShot(item){
+    const demo=Tide.make(solo),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
+    cmd('select',item)
+    if(item<2){
+      cmd('aim',1,item?26:69)
+      cmd('charge','mouse')
+    }
+    let eventID=0
+    for(let i=1;i<960;i++){
+      demo.tick()
+      if(item<2&&i===117)cmd('fire')
+      if(item===SHOTGUN){
+        const target=st.players[5]
+        if(i===1||i===157)cmd('aim',1,Math.atan2(p.y-2-target.y,target.x-p.x)*180/PI)
+        if(i===59||i===201)cmd('fire')
+      }
+      if(item===DYNAMITE){
+        // Run across the opening island and let go at the far lip.
+        if(i===57)cmd('place',p.x+50,p.y)
+        if(i===91)cmd('move',1)
+        if(st.move&&p.x>=720)cmd('move',0)
+      }
+      if(item===AIRSTRIKE&&i===59)cmd('place',1028,500)
+      if(st.n>0)break
+      if(!(i%2))continue
+      const events=st.events.filter(e=>e.id>eventID)
+      eventID=st.serial
+      frames.push({at:i/120,t:i*1000/120,d:1/60,events,state:structuredClone(st)})
+    }
+    return {frames,example:true}
+  }
+  const samples=[]
+  let classic=false,fold=false,activeGame,grounded=[],lastSerial=0,patched=0
+  let sparks=[],hits=[],shocks=[],kick=0,rattle=0,step=0,alarmAt=-10,lastTurn=-1
+  let capture=null,clip=null,replay=null,flyover=null
+  let smoke=[],pullback=0
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+  function useLook(){
+    main.classList.toggle('night',!classic)
+    main.classList.toggle('fold',fold)
+    $('tray').textContent=fold?'+':'−'
+    $('compare').textContent=classic?'Night Shift  [V]':'Original  [V]'
+    for(const [i,b] of buttons.entries()){
+      const pic=b.querySelector('canvas'),p=pic.getContext('2d')
+      p.clearRect(0,0,96,96)
+      if(classic){
+        c=p;icon(i,48,49,1.9);c=ctx
+      }else{
+        p.imageSmoothingEnabled=false
+        p.save();p.translate(48,50);p.rotate(i===0||i===SHOTGUN ? -.55 : i===1 ? .23 : 0)
+        p.drawImage(icons[i],-48,-48,96,96);p.restore()
+      }
+    }
+    effects=[];trail=[];shake=0
+  }
+  function toggle(){
+    if(replay)return
+    classic=!classic;useLook();voice.hush()
+  }
+  function stash(){
+    if(classic||replay)return
+    fold=!fold;main.classList.toggle('fold',fold)
+    $('tray').textContent=fold?'+':'−';tip=''
+  }
+  $('tray').onclick=stash
+  $('compare').onclick=toggle
+  $('audio').addEventListener('click',()=>{if(muted)voice.hush()})
+  let click
+  canvas.addEventListener('pointerdown',e=>{click=e.button===2?coords(e):null})
+  window.addEventListener('pointerup',e=>{
+    if(click&&e.button===2){
+      const q=coords(e)
+      if(Math.hypot(q.x-click.x,q.y-click.y)<4)stash()
+      click=null
+    }
+  })
+  window.addEventListener('keydown',e=>{
+    if(panel.open||e.ctrlKey||e.altKey||e.metaKey)return
+    if(e.code==='KeyV'||e.code==='KeyI'||e.code==='KeyR'||replay){
+      e.preventDefault();e.stopImmediatePropagation()
+      if(e.repeat)return
+      if(replay){if(e.code==='KeyR'||e.code==='Escape')leaveReplay();return}
+      if(e.code==='KeyV')toggle()
+      if(e.code==='KeyI')stash()
+      if(e.code==='KeyR')watch()
+    }
+  },true)
+  for(const ev of ['pointermove','pointerdown','pointerup','wheel','keyup','click'])
+    window.addEventListener(ev,e=>{
+      if(replay&&!e.target.closest('#review,#audio,#fullscreen')){e.preventDefault();e.stopImmediatePropagation()}
+    },{capture:true,passive:false})
+  function resetVisuals(){
+    sparks=[];hits=[];shocks=[];grounded=[];flyover=null;smoke=[];pullback=0;kick=0;rattle=0;step=0
+    lastTurn=-1;lastSerial=0;alarmAt=-10;patched=0
+  }
+  const clean=[night.make(W,H),night.make()],live=[night.make(W,H),night.make()]
+  const island=[night.terrain,night.front]
+  function copyIsland(from,to){
+    to.forEach((g,i)=>{
+      g.save()
+      g.globalCompositeOperation='copy'
+      g.drawImage(from[i].canvas,0,0)
+      g.restore()
+    })
+  }
+  function rebuild(st){
+    resetVisuals()
+    night.ground({s:st,...Tide.ground(st.map,st.seed)})
+    copyIsland(island,clean)
+  }
+  function patch(st){
+    while(patched<st.changes.length)night.patch(st.changes[patched++])
+  }
+  // A local replay stores a small set of drawing inputs. No second simulation and no game-state writes.
+  function record(t,d,events){
+    if(online)return
+    if(events.some(e=>e.k==='fire')&&capture?.turn!==s.n){
+      capture={turn:s.n,frames:[],elapsed:0}
+    }
+    if(!capture)return
+    if(s.n!==capture.turn||capture.elapsed>11||s.phase==='end'){
+      clip=capture;capture=null;return
+    }
+    const {players,turn,phase,n,move,clock,tide,seed,map,shots,item,retreat,changes,wind,crate,result,lost,turnDamage}=s
+    capture.elapsed+=d
+    capture.frames.push({t,at:capture.elapsed,d,events,state:{
+      players:players.map(p=>({...p})),n,turn,phase,move,clock,tide,seed,map,shots:shots.map(q=>({...q})),
+      item,retreat,secondShell:s.secondShell,changes:changes.slice(),wind,crate:crate&&{...crate},result,lost:lost.slice(),turnDamage
+    }})
+    // A replay is already useful once the impact is visible. Keep recording
+    // through the landing when the player lets the turn continue.
+    if(phase==='settle'&&s.delay<.82){
+      clip=capture
+      if(s.delay<.27)capture=null
+    }
+  }
+  function watch(){
+    if(replay)return leaveReplay()
+    if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
+    if(clip.example){
+      if(!Tide.weapons[s.item]||s.phase!=='aim')return
+      clip=samples[s.item]??=openingShot(s.item)
+    }
+    release();audioStart()
+    replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},classic,example:clip.example}
+    if(classic){classic=false;useLook()}
+    zoom=1;cx=800;cy=450
+    $('review').textContent='Exit  [R]'
+    main.classList.add('reviewing')
+    copyIsland(island,live)
+    copyIsland(clean,island)
+    resetVisuals()
+  }
+  function leaveReplay(){
+    if(!replay)return
+    ;({cx,cy,zoom}=replay.view)
+    classic=replay.classic;replay=null
+    main.classList.remove('reviewing')
+    $('review').textContent=clip.example?'Watch shot  [R]':'Replay  [R]'
+    voice.hush();copyIsland(live,island);resetVisuals()
+    patched=s.changes.length;lastSerial=s.serial;useLook()
+    last=performance.now()
+  }
+  $('review').onclick=watch
+  frame=function(t){
+    if(!replay)return originalFrame(t)
+    replay.time+=Math.max(0,Math.min(.1,(t-last)/1000))*.78
+    last=t
+    const {frames}=replay
+    while(replay.pos<frames.length&&frames[replay.pos].at<=replay.time){
+      const f=frames[replay.pos++]
+      // Lead the projectile, then follow the victim through the landing.
+      if(!reduced){
+        const st=f.state, p=st.players[st.turn], shots=st.shots
+        const b=shots[Math.floor(shots.length/2)]
+        const hit=f.events.find(e=>e.k==='hurt')
+        if(hit)replay.follow=hit.player
+        const victim=st.players[replay.follow]
+        const goal=b?.item===AIRSTRIKE?{x:b.x,y:475}:b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:victim||st.changes.at(-1)||p
+        const amount=1-Math.exp(-f.d*6)
+        const targetZoom=st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
+        zoom+=(targetZoom-zoom)*amount
+        cx+=(goal.x-cx)*amount;cy+=(goal.y-45-cy)*amount
+        // A replay follows the shell into the sky, above the terrain texture.
+        if(b?.item<2){
+          cx=clamp(cx,800/zoom,W-800/zoom)
+          cy=Math.min(cy,H-450/zoom)
+        }else clampCamera()
+      }
+      patch(f.state)
+      draw(f.state,f.t,f.d,f.events)
+    }
+    if(replay.pos===frames.length&&replay.time>frames[frames.length-1].at+.32)leaveReplay()
+    requestAnimationFrame(frame)
+  }
+  function burst(x,y,count,cols,speed,lift,gravity){
+    for(let j=0;j<count;j++){
+      let a=Math.random()*PI*2,r=speed*(.25+Math.random()*.75)
+      sparks.push({x,y,vx:r*cos(a),vy:r*sin(a)-lift,gravity,life:.3+Math.random()*.52,
+        color:cols[j%cols.length],size:1+R(Math.random()*2)})
+    }
+  }
+  function react(e,st){
+    voice.event(e,st)
+    const {k,v,player}=e,x=e.x/2,y=e.y/2
+    if(k==='fire'){
+      kick=1
+      const p=st.players[st.turn],a=p.angle*PI/180
+      if(v===AIRSTRIKE)flyover=0
+      if(v===SHOTGUN){
+        rattle=Math.max(rattle,2.6)
+        burst(x+27*cos(a)*p.dir,y-10-27*sin(a),13,[F,Y,'#ff9233'],91,4,140)
+      }
+      if(v===0)burst(x+27*cos(a)*p.dir,y-10-27*sin(a),11,[F,Y,'#ff9233'],65,4,75)
+    }
+    if(k==='pump'){
+      sparks.push({x:x+6,y:y-13,life:.5,vx:-43,vy:-68,gravity:320,color:Y,size:3})
+    }
+    if(k==='chip'){
+      const p=st.players[st.turn]
+      shocks.push({x,y,u:p.x/2,v:p.y/2-10,age:0,kind:k})
+      burst(x,y,16,[F,'#fff7a7','#ffae45','#963634'],116,50,472)
+      if(followFlight)focus={x:e.x,y:e.y}
+    }
+    if(k==='pop'){
+      shocks.push({x,y,r:v/2,age:0,kind:k})
+      burst(x,y,32,['#592137','#993c26','#d9612e','#ffd634','#fff7ca','#1d162b'],v*2.27,72,450)
+      rattle=Math.max(rattle,v/19)
+      if(followFlight)focus={x:e.x,y:e.y}
+    }
+    if(k==='hurt'){
+      const old=hits.find(a=>a.id===player&&a.age<.4)
+      if(old)old.hp+=v
+      else hits.push({id:player,age:0,hp:v,x,y})
+      if(!st.players[player].hp)burst(x,y+15,16,[shades[player][0],F],116,110,360)
+    }
+    if(k==='splash'){
+      burst(x,y,30,['#59e6ff','#ddeeff','#fff','#3492da'],103,80,414)
+      if(followFlight)focus={x:e.x,y:e.y}
+    }
+    if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
+    if(['blink','grow','bonus'].includes(k)){
+      burst(x,y,21,k==='grow'?['#99e34a','#74bb46']:[F,'#63efff',Y],68,45,170)
+      if(k==='bonus')shocks.push({x,y,r:9,age:0,kind:k})
+    }
+  }
+  function explosions(d){
+    for(const q of shocks){
+      const {x,y,r,age}=q
+      if(q.kind==='chip'){
+        if(age<.084){
+          line(q.u,q.v,x,y,'#fff7a077',2)
+          line(q.u,q.v,x,y,F)
+        }
+        if(age<.16){cross(x,y,'#ff8c27',R(14-age*76));cross(x,y,'#fff9c7',R(8-age*46))}
+      }
+      else if(q.kind==='bonus')print('Resupply!',x,y-33-age*20,Y,1,1)
+      else {
+        const f=age/.43
+        for(let i=0;i<11;i++){
+          const a=i*PI*2/11+.2
+          const z=r*(.38+.67*f)*(1+.23*cos(i*9))
+          const u=x+z*cos(a),v=y+z*sin(a)-f*11
+          const h=R((1-f)*r*(.38+.15*sin(i*14)))
+          if(h<1)continue
+          if(f<.42)line(x,y,x+cos(a)*z*2.5,y+sin(a)*z*2.5,'#fff5b8',2)
+          disc(u,v,h+1,h+1,'#401632')
+          disc(u,v,h,h,f<.47?'#ec4421':'#726385')
+          disc(u,v-h*.25,h*.77,h*.74,f<.48?'#ff9923':'#b28995')
+          if(f<.62)disc(u,v-h*.42,h*.54,h*.5,Y)
+        }
+        if(f<.45){
+          const radius=r*(1-f*2)*.85
+          disc(x,y,radius+2,radius+2,Y)
+          disc(x,y,radius,radius,'#ffffed')
+        }
+      }
+      q.age+=d
+    }
+    shocks=shocks.filter(q=>q.age<(q.kind==='bonus'?.8:.43))
+  }
+  function particles(d){
+    for(const e of sparks){
+      e.life-=d
+      if(e.life<0)continue
+      const a=e.x,b=e.y
+      e.x+=e.vx*d;e.y+=e.vy*d;e.vy+=d*e.gravity
+      line(a,b,e.x,e.y,e.color,e.life<.18?1:e.size)
+    }
+    sparks=sparks.filter(q=>q.life>0)
+  }
+  const safeGreen='#80ffab', dangerRed='#ff7959'
+  function outsideCharge(st){
+    const b=st.shots[0]
+    return b?.item===DYNAMITE&&!Tide.inBlast(st.players[st.turn],b)
+  }
+  function dangerRing(x,y,color='#ffc355b8'){
+    const r=Tide.damageRange(DYNAMITE)/2
+    for(let i=0;i<72;i++){
+      const a=i*PI/36
+      const u=x+r*cos(a),v=y+r*sin(a)
+      rect(u-1,v-1,4,4,'#21142d69')
+      rect(u,v,2,2,color)
+    }
+  }
+  function timerOffset(st,x,y){
+    // Keep the digits off nearby faces, especially when planting at someone's feet.
+    const offsets=[[0,-23],[-20,-23],[20,-23],[-19,-8],[19,-8]]
+    return offsets.find(([u,v])=>x+u>10&&x+u<790&&st.players.every(p=>
+      !p.hp||Math.abs(x+u-p.x/2)>22||Math.abs(y+v-(p.y/2-11))>19))||offsets[0]
+  }
+  function dynamiteTimer(st,x,y,left){
+    const [dx,dy]=timerOffset(st,x,y)
+    if(dx)line(x+Math.sign(dx)*7,y-12,x+dx*.73,y+dy,'#ffeb9a')
+    print((Math.ceil(left*10-1e-8)/10).toFixed(1),x+dx,y+dy,left<=1?'#ff6459':Y,1,1)
+  }
+  function aim(p,t,s){
+    if(!p.ground || (p.walking&&s.item!==DYNAMITE) || p.prep) return
+    if(s.item>=2&&s.item!==SHOTGUN){
+      if(!myTurn()||replay)return
+      const {x,y}=world(),pos=game.placement(x,y,s.item)
+      if(!pos)print('X',s.item===DYNAMITE?p.x/2+(x>=p.x?17:-17):x/2,s.item===DYNAMITE?p.y/2-7:y/2,'#ff4435',2)
+      else if(s.item===AIRSTRIKE){
+        // Five drop lines stop at the first layer of cover. Show the row even over water.
+        for(const b of Tide.drops(pos.x)){
+          let ground=raid.height
+          while(ground<s.tide&&!game.solid(b.x,ground))ground++
+          const u=b.x/2,v=ground/2,center=b.x===pos.x
+          const color=center?'#ff6241':Y
+          for(let j=raid.height/2+(t*25)%8;j<v-10;j+=8)rect(u,j,1,4,center?'#fff7c8bb':'#ffefb76b')
+          for(let j=0;j<6;j++){
+            const h=v-12+j+R(1.5*sin(t*6))
+            rect(u-6+j,h,13-2*j,2,K)
+            rect(u-5+j,h,11-2*j,1,color)
+          }
+          rect(u-5,v-2,11,3,K);rect(u-4,v-1,9,1,color)
+        }
+        const half=raid.spacing,x=pos.x/2,y=pos.y/2
+        for(let d of [-1,1]){
+          rect(x+d*(half+8),y-8,2,16,F)
+          rect(x+(d<0?-half-8:half+1),y-8,9,2,F)
+          rect(x+(d<0?-half-8:half+1),y+6,9,2,F)
+        }
+        cross(x,y,K,7);cross(x,y,Y,5)
+      }else if(s.item===DYNAMITE){
+        const u=pos.x/2,v=pos.y/2
+        dangerRing(u,v)
+        g.globalAlpha=.75;weapon(DYNAMITE,u,v-7,.82);g.globalAlpha=1
+        dynamiteTimer(s,u,v,Tide.weapons[DYNAMITE].fuse)
+      }
+      else if(s.item===2)weapon(2,pos.x/2,pos.y/2-11)
+      else{
+        disc(x/2,y/2,48,9,'#bbff7c8c')
+        line(x/2-42,y/2-6,x/2+42,y/2-6,'#e5ff91')
+      }
+      return
+    }
+    if(!replay&&(s.practice||s.item===SHOTGUN)){
+      const direct=s.item===SHOTGUN
+      const b=game.launch(p,s.item,direct?1:s.power||p.last||.83)
+      for(let j=0;j<480;j++){
+        const hit=game.trace(b)
+        if(hit){
+          if(hit!=='out'&&b.y>=0)for(let i=0;i<22;i++)rect(b.x/2+6*sin(i*.286),b.y/2+6*cos(i*.286),2,2,Y)
+          break
+        }
+        if(direct){
+          if(b.y<0)break
+          if(j>1)rect(b.x/2,b.y/2,3,1,'#fff3ada6')
+        }else if(j>4&&j%5===0){disc(b.x/2,b.y/2,2,2,K);disc(b.x/2,b.y/2,1,1,j>39?Y:F)}
+      }
+    }
+    const a=p.angle*PI/180,dx=cos(a)*p.dir,dy=-sin(a),x=p.x/2,y=p.y/2-10
+    const u=x+dx*63,v=y+dy*63
+    for(let j=0;j<4;j++){
+      const b=j*PI/2
+      for(let k=0;k<2;k++){
+        const r=k?9:11
+        line(u+sin(b)*(k?5:4)-1,v+cos(b)*(k?5:4)-1,u+sin(b)*r-1,v+cos(b)*r-1,k?(s.power?'#ff7558':Y):K,k?2:3)
+      }
+    }
+    disc(u,v,2,2,K);rect(u-1,v-1,2,2,'#ff6041')
+    if(s.power){
+      const left=clamp(x-36,2,725)
+      const top=y+16
+      rect(left,top,73,8,K)
+      for(let j=0;j<17;j++)rect(left+3+4*j,top+2,3,4,j/17<s.power?j>13?'#ff4939':j>9?Y:'#84eb5d':'#5c4a5f')
+      if(p.last)rect(left+2+68*p.last,top,1,8,F)
+    }
+  }
+  function tagSet(st,t,{scale=1,left=0,top=0}={}){
+    const busy=st.players.filter(p=>p.hp).map(p=>[
+      left+p.x*.5*scale,top+(p.y*.5-11)*scale,28*scale,27*scale
+    ])
+    if(st.item===DYNAMITE){
+      const preview=st.phase==='aim'&&!replay&&myTurn()&&!who().prep&&who().ground
+      const at=preview?game.placement(world().x,world().y,DYNAMITE):st.shots[0]
+      if(at){
+        const x=left+at.x*scale/2,y=top+at.y*scale/2,[dx,dy]=timerOffset(st,x,y)
+        busy.push([x+dx,y+dy,22,14],[x,y-8,16,17])
+      }
+    }
+    const order=st.players.map((p,i)=>i).filter(i=>i!==st.turn)
+    order.unshift(st.turn)
+    for(const i of order){
+      const p=st.players[i]
+      if(!p.hp)continue
+      const active=i===st.turn&&st.phase==='aim'
+      const escaping=i===st.turn&&st.retreat>0&&!p.bot
+      const label=p.name+' '+p.hp
+      const width=night.measure(label)
+      const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(st.item<2||st.item===SHOTGUN)
+        ? -(width/2+13)*p.dir:0
+      const x=clamp(R(left+p.x*.5*scale+offset),width/2+2,798-width/2)
+      let y=R(top+(p.y*.5-(active&&st.item===1?36:27))*scale)-8
+      if(hits.some(q=>q.id===i&&q.age<1.05))continue
+      if(st.item!==DYNAMITE&&st.shots.some(b=>Math.abs(left+b.x*.5*scale-x)<width/2+12&&Math.abs(top+b.y*.5*scale-y)<(b.item===1?37:23)))continue
+      for(let j=0;j<10;j++){
+        const q=busy.find(([u,v,w,h])=>Math.abs(x-u)<(width+w)/2+2&&Math.abs(y-v)<(11+h)/2)
+        if(!q)break
+        y=R(q[1]-q[3]/2-8)
+      }
+      busy.push([x,y,width,active||escaping?24:13])
+      print(label,x,y,shades[i][0])
+      if(active||escaping){
+        const clear=escaping&&outsideCharge(st)
+        const h=y-16+R(2*sin(t*5))
+        const marker=offset?R(p.x/2):x
+        for(let j=0;j<7;j++){
+          rect(marker-7+j,h+j,15-2*j,2,K)
+          if(j>0)rect(marker-6+j,h+j,13-2*j,1,clear?safeGreen:j<4?'#fff397':'#ffa724')
+        }
+      }
+    }
+  }
+  function players(st,t,d){
+    st.players.forEach((p,i)=>{
+      if(!p.hp)return
+      const active=i===st.turn,walking=active&&p.walking
+      let rec=grounded[i]??={ground:p.ground,land:0,step:0}
+      const foot=Math.floor(p.distance/14)
+      const running=walking&&st.retreat>0
+      if(walking&&rec.step!==foot){
+        voice.event({k:'step',v:foot},st)
+        if(running&&!reduced)burst(p.x/2-6*p.dir,p.y/2-1,3,['#ffedba','#d18a5c'],18,19,160)
+      }
+      const clear=active&&p.ground&&st.retreat>0&&outsideCharge(st)
+      if(clear&&!rec.clear)voice.event({k:'clear'},st)
+      rec.clear=clear
+      rec.step=foot
+      if(!rec.ground&&p.ground){
+        rec.land=1;voice.event({k:'land'},st)
+        burst(p.x/2,p.y/2,6,['#ffdd57','#974739'],34,23,180)
+      }
+      rec.ground=p.ground;rec.land=Math.max(0,rec.land-d*6)
+      const q=st.shots.reduce((best,b)=>!best||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(best.x-p.x,best.y-p.y)?b:best,null)
+      const alarm=q&&Math.hypot(q.x-p.x,q.y-p.y+20)<153&&q.age>.27
+      if(alarm&&(t-alarmAt)>1.6){voice.call(i,true);alarmAt=t}
+      const look=q?[(q.x-p.x)/54,(q.y-p.y+20)/55]:active?[p.dir,-p.angle/60]:[(st.players[st.turn].x-p.x)/200,0]
+      const hurt=hits.some(q=>q.id===i&&q.age<.84)
+      night.actor(p,i,t,{active,walking,running,alarm,hurt,recoil:active?kick:0,landed:rec.land,look,
+        phase:st.phase,charge:active?st.power||0:0,item:st.item})
+    })
+  }
+  function plate(x,y,w,h){
+    rect(x+2,y,w-4,h,K);rect(x,y+2,w,h-4,K)
+    rect(x+2,y+2,w-4,h-5,'#25223e')
+    rect(x+3,y+2,w-6,1,'#625978')
+    rect(x+3,y+h-5,w-6,2,'#16132c')
+  }
+  function updateTray(st){
+    const p=st.players[st.turn]
+    buttons.forEach((el,i)=>{
+      el.classList.toggle('selected',st.item===i)
+      const loaded=st.secondShell&&i===SHOTGUN
+      el.disabled=!myTurn()||!!st.power||(st.secondShell?!loaded:!p.ammo[i])||(i===3&&st.grew)
+      const v=loaded?'1/2':i?String(p.ammo[i]):'∞'
+      if(el.children[1].textContent!==v)el.children[1].textContent=v
+    })
+  }
+  function escapeInfo(st){
+    const p=st.players[st.turn], charge=st.item===DYNAMITE
+    const clear=outsideCharge(st)
+    const color=clear?safeGreen:charge?dangerRed:Y
+    const status=clear?'OUT OF RANGE':charge?'IN BLAST RANGE':'RETREAT'
+    const hint=p.edge
+      ? !clear&&charge?'Edge! Hold '+(p.edge<0?'D':'A')+' to turn back':'Edge  /  Jump or press '+(p.edge<0?'A':'D')+' again to drop'
+      : 'A/D run  /  W or Space jump  /  S flip'
+    return {status,color,hint}
+  }
+  function escapeHud(st){
+    const {status,color,hint}=escapeInfo(st)
+    const duration=st.item===DYNAMITE?Tide.weapons[DYNAMITE].fuse:2
+    const remaining=Math.ceil(st.retreat*10-1e-8)/10
+    plate(258,400,284,41)
+    print(status,267,411,color,1,1,0)
+    print(remaining.toFixed(1)+'s',533,411,F,1,1,1)
+    rect(267,418,266,4,'#534564')
+    rect(267,418,266*st.retreat/duration,4,color)
+    print(hint,400,431,F,1)
+  }
+  function ui(st,t){
+    const p=st.players[st.turn],aiming=st.phase==='aim',color=shades[st.turn][0]
+    main.classList.toggle('fired',!aiming||p.bot)
+    const meter=aiming?st.power:p.last
+    const power=Math.round(100*(meter||0))+'%'
+    const wind=st.wind
+    plate(10,403,173,38)
+    rect(49,409,1,26,'#494063')
+    const escaping=st.retreat>0&&!p.bot
+    if(escaping)print('RUN',30,422,Y,1,1)
+    else print(Math.max(0,Math.ceil(st.clock)),30,422,st.clock<6?'#ff584a':Y,2)
+    print(p.name+(p.bot?' / CPU':''),56,415,color,1,1,0)
+    print('TURN '+(st.n+1),175,415,F,1,0,1)
+    print(st.item<2?Math.round(p.angle)+'°  '+power:items[st.item][0],56,429,F,1,0,0)
+    if(st.item<2){
+      rect(113,425,62,7,K);rect(114,426,60,4,'#49415b')
+      if(meter)rect(114,426,60*meter,4,meter>.9?'#ff5141':'#a3f441')
+      if(p.last)rect(114+59*p.last,424,1,9,Y)
+    }
+    plate(650,403,140,38)
+    print('WIND',660,415,F,1,0,0)
+    print((wind<0?'< ':'')+Math.abs(wind)+(wind>0?' >':''),742,415,Y,1,1)
+    for(let i=-9;i<=9;i++){
+      const on=wind*i>0&&Math.abs(i)-1<Math.abs(wind)/8.5
+      const u=717+i*6
+      rect(u,425,5,7,K);rect(u+1,426,4,5,!i?F:on?Math.abs(i)<7?'#4ef2d4':'#ff9953':'#50435d')
+    }
+    if(replay){
+      print(items[st.item][0]+'   /   '+(replay.example?'SAMPLE':'REPLAY')+'   /   R TO RETURN',400,422,Y)
+      return
+    }
+    updateTray(st)
+    const rise=game.nextTide()<st.tide
+    if(rise||st.tide<Tide.sea)print(rise?'TIDE RISING':'HIGH TIDE',400,28,Y,1,1)
+    if(escaping)return escapeHud(st)
+    if(aiming&&!p.bot) {
+      const title=[
+        'Rocket Launcher  /  Explodes on impact','Grenade  /  3s fuse  /  No wind',
+        'Blink  /  Teleport and end turn','Sprout  /  Grow a platform',
+        st.secondShell?'Shotgun  /  One shell left':'Shotgun  /  Two shots',
+        'Dynamite  /  4s fuse','Air Strike  /  Five bombs'
+      ][st.item]
+      const note=st.secondShell?title:tip||(st.practice&&st.item<2?'Practice aim':title)
+      print(note,400,fold?423:397,Y,1,1)
+      const hint=st.power?'Release to fire  /  Esc to cancel':
+        st.item===SHOTGUN?(st.secondShell?'Aim again and click for your second shot':'Click to fire  /  Aim again after the pump'):
+        st.item===DYNAMITE?'Click either side to plant  /  Hold A or D to run clear':
+        st.item===AIRSTRIKE?'Click to bomb the marked strip  /  Cover blocks the bombs':
+        st.item>=2?'Left click to place':
+        'A/D walk  /  W or Space jump  /  S flip  /  Mouse aim  /  Left click to fire'
+      print(hint,12,17,F,1,0,0)
+    }else{
+      const next=game.nextSeat()
+      const msg=st.lost.length?st.lost.join(' + ')+' out!':st.phase==='settle'&&next!==-1?'NEXT  '+st.players[next].name:
+        st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
+      print(msg,400,424,Y,1,1)
+    }
+  }
+  // The island texture ends at world y=0. Project the flight separately so
+  // the projectile, smoke and fuse can use the full visible sky above it.
+  function flightView(st,d,dx,dy){
+    const b=st.shots[0]
+    const flying=b?.item<2
+    const auto=!!replay||(!drag&&!manualView)
+    const wide=zoom===1&&auto&&(flying||pullback>0&&st.phase==='settle')
+    if(wide){
+      // Ease into a wider view on the way up. Keep the bottom of the map fixed
+      // so a player can see where to walk during the retreat window.
+      if(flying){
+        const gap=185-b.y
+        pullback=gap>135?gap:Math.max(0,gap+135)**2/540
+      }else{
+        pullback*=Math.exp(-d*10)
+        if(pullback<.5)pullback=0
+      }
+      const scale=H/(H+pullback)
+      return {scale,left:R(400*(1-scale)+dx),top:R(450*(1-scale)+dy)}
+    }
+    pullback=0
+    const left=R(400+dx-cx*.5*zoom)
+    let top=R(225+dy-cy*.5*zoom)
+    if(flying&&auto)top=Math.max(top,R(65-b.y*.5*zoom))
+    return {scale:zoom,left,top}
+  }
+  function skyShot(st,t,d,{scale,left,top}){
+    const b=st.shots[0]
+    if(!smoke.length&&!(b?.item<2))return
+    g.save()
+    g.translate(left,top)
+    g.scale(scale,scale)
+    for(const e of smoke){
+      e.life-=d
+      if(e.life<=0)continue
+      const r=1+(.42-e.life)*10
+      g.globalAlpha=Math.min(.85,e.life*2.1)
+      disc(e.x,e.y,r,r,'#fff6dc')
+      e.x+=e.vx*d;e.y+=e.vy*d;e.vy-=12*d
+    }
+    g.globalAlpha=1
+    smoke=smoke.filter(e=>e.life>0)
+    if(b?.item<2){
+      const x=b.x*.5,y=b.y*.5,p=st.players[st.turn]
+      const clearance=Math.hypot(x-p.x*.5,y-p.y*.5+10)
+      // Keep a readable sprite and fuse even at the widest point of the arc.
+      const size=1/Math.min(1,scale)
+      if(b.item===0&&(b.age>=.16||clearance>=28)){
+        const a=Math.atan2(b.vy,b.vx)
+        smoke.push({x:x-size*10*cos(a),y:y-size*10*sin(a),life:.42,vx:st.wind*.24,vy:-15})
+        weapon(0,x,y,.91*size,a,5+R(2*sin(t*51)))
+      }else if(b.item===1&&(b.age>=.12||clearance>=15)){
+        const remaining=Tide.weapons[1].fuse-b.age
+        const h=y-(b.rest?6:0)
+        const flash=remaining<1.2&&Math.floor(remaining*12)%2
+        weapon(1,x,h,.88*size,b.rotation,flash)
+        print((Math.ceil(remaining*10-1e-8)/10).toFixed(1),x,h-15*size,remaining<=1?'#ff6459':Y,size,1)
+      }
+    }
+    g.restore()
+  }
+  const view=night.make()
+  function draw(st,ms,d,events){
+    const t=ms/1000
+    if(st.n!==lastTurn){lastTurn=st.n;alarmAt=t-2}
+    for(const e of events)react(e,st)
+    voice.sense(st)
+    const dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
+    const camera=flightView(st,d,dx,dy)
+    // Composite the physical world at integer resolution before any camera scaling.
+    g.clearRect(0,0,800,450)
+    g.drawImage(night.terrain.canvas,0,0,800,450)
+    g.drawImage(night.front.canvas,0,0)
+    if(st.crate)night.crateAt(st.crate.x/2,st.crate.y/2-10,t)
+    const charge=st.shots[0]
+    if(charge?.item===DYNAMITE)dangerRing(charge.x/2,charge.y/2,outsideCharge(st)?safeGreen:dangerRed)
+    explosions(d)
+    players(st,t,d)
+    if(camera.scale>=1)tagSet(st,t)
+    if(st.phase==='aim')aim(st.players[st.turn],t,st)
+    particles(d)
+    if(flyover!==null){
+      const b=st.shots[0]
+      flyover=b?.item===AIRSTRIKE?b.age:flyover+d
+      const planeX=raid.start+flyover*raid.speed
+      if(planeX>W+108)flyover=null
+      else night.bomber(planeX/2,raid.height/2-6,t)
+    }
+    for(const b of st.shots){
+      const x=b.x*.5,y=b.y*.5
+      const owner=st.players[st.turn]
+      if(b.item===AIRSTRIKE){
+        if(b.age>=b.release)night.bomb(x,y)
+      }else if(b.item===SHOTGUN){
+        line(owner.x/2,owner.y/2-10,x,y,'#ffe9adba')
+        disc(x,y,3,2,Y);rect(x-1,y-1,3,3,F)
+      }else if(b.item===DYNAMITE){
+        const left=Tide.weapons[DYNAMITE].fuse-b.age
+        weapon(DYNAMITE,x,y-7,.88)
+        cross(x+5,y-15,Math.floor(t*20)%2?F:Y,2+R(sin(t*38)))
+        if(!reduced)burst(x+5,y-16,1,[Y],16,23,102)
+        dynamiteTimer(st,x,y,left)
+      }
+    }
+    if(camera.scale>=1)night.waves(t,st.tide*.5)
+    if(!replay&&game.nextTide()<st.tide&&st.phase==='aim'){
+      for(let x=0;x<800;x+=11){
+        rect(x,game.nextTide()/2,7,2,'#163457')
+        rect(x,game.nextTide()/2,7,1,F)
+      }
+    }
+    for(const q of hits){
+      const p=st.players[q.id]
+      q.age+=d
+      if(q.age>.08)print('-'+q.hp,clamp(p.x*.5,18,780),Math.max(27,p.y*.5-38-17*q.age),q.age<.25?F:Y,q.age<.8?2:1)
+    }
+    hits=hits.filter(q=>q.age<1.05)
+    kick=Math.max(0,kick-4*d);rattle=Math.max(0,rattle-16*d)
+    view.globalCompositeOperation='copy'
+    view.drawImage(g.canvas,0,0)
+    night.weather(t,st.wind)
+    const {scale,left,top}=camera
+    g.drawImage(view.canvas,left,top,800*scale,450*scale)
+    if(scale<1){
+      night.waves(t,top+st.tide*.5*scale)
+      tagSet(st,t,camera)
+    }
+    skyShot(st,t,d,camera)
+    const b=st.shots[0]
+    if(b&&b.item!==AIRSTRIKE&&b.y*scale/2+top<0)
+      print('^ '+R(-top*2/scale-b.y),clamp(left+b.x*scale/2,25,775),34,Y,1,1)
+    ui(st,t)
+    ctx.imageSmoothingEnabled=false;ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
+  }
+  paintGame=function(t,d){
+    night.syncInput?.()
+    if(activeGame!==game){
+      activeGame=game;capture=null;clip=s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
+      $('review').textContent=clip?.example?'Watch shot  [R]':'Replay  [R]'
+    }
+    const events=s.events.filter(e=>e.id>lastSerial)
+    lastSerial=s.serial
+    record(t,d,events)
+    if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
+    $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
+    patch(s)
+    if(classic){
+      originalPaint(t,d)
+      updateTray(s)
+      if(retreating()){
+        const {status,color,hint}=escapeInfo(s)
+        text(status+'    /    '+hint,800,161,22,color,4)
+      }
+      if(s.secondShell&&s.phase==='aim')text('One shell left',800,165,25,Y,4)
+      return
+    }
+    lastEvent=lastSerial
+    draw(s,t,d,events)
+  }
+  // The same six-player seed as the earlier comparison. Start a fresh local match with Match.
+  start(solo)
+  useLook()
+})()

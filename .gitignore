@@ -1,0 +1,19 @@
+node_modules/
+/_site/
+.env
+.env.*
+
+# Keep the older prototype, design notes and playtest recordings local.
+/*.md
+/arena.js
+/index.html
+/package*.json
+/server.js
+/tests/
+/v01/
+/output/*
+!/output/night-shift/
+/output/night-shift/*
+!/output/night-shift/*.js
+!/output/night-shift/*.css
+!/output/night-shift/index.html

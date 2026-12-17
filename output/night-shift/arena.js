@@ -1,0 +1,1098 @@
+// Night Shift local fork of ../../arena.js. Movement applies to both humans and bots.
+const Tide = (() => {
+  const W = 1600,
+    H = 900,
+    dt = 1 / 120,
+    g = 740,
+    sea = 773
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+  const names = ['Pip', 'Mochi', 'Clover', 'Peach', 'Boba', 'Fizz']
+  const colors = ['#ff786c', '#ffd454', '#63e7a8', '#ffa2cf', '#b8a2ff', '#63daf9']
+  const maps = ['Breezy Bay', 'Skipper Isles', 'Hollow Hills']
+  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6
+  const items = [
+    ['Rocket Launcher', 'Explodes on impact. Wind bends the shot.'],
+    ['Grenade', 'Bounces for 3 seconds. Ignores wind.'],
+    ['Blink', 'Click open land to teleport. Ends your turn.'],
+    ['Sprout', 'Click to grow a platform. Then take your shot.'],
+    ['Shotgun', 'Two straight shots. Click once for each shell.'],
+    ['Dynamite', 'Click either side to plant nearby. Run for cover!'],
+    ['Air Strike', 'Click to drop five bombs in a row from above.'],
+  ]
+  // Each speed is in world pixels per second. Use the same profile for preview,
+  // launch, AI evaluation and live impact.
+  const weapons = [
+    { speed: 1160, gravity: 680, wind: 1.6, radius: 68, damage: 48, kick: 155, lift: 310 },
+    { speed: 910, gravity: 810, wind: 0, radius: 88, damage: 56, kick: 125, lift: 355, fuse: 3 },
+    null, null, // Blink and Sprout occupy the two utility slots.
+    { speed: 3800, gravity: 0, wind: 0, radius: 31, damage: 26, kick: 94, lift: 157 },
+    { gravity: 0, wind: 0, radius: 116, damage: 76, kick: 238, lift: 414, fuse: 4 },
+    { gravity: 980, wind: 0, radius: 46, damage: 29, kick: 78, lift: 167 },
+  ]
+  const damageRange = item => 17 + weapons[item].radius * 1.6
+  const bodyY = p => p.y - 18
+  const blastDistance = (p, b) => Math.hypot(p.x - b.x, bodyY(p) - b.y)
+  const inBlast = (p, b) => blastDistance(p, b) < damageRange(b.item)
+  const raid = { spacing: 68, speed: 925, height: 92, start: -90 }
+  function drops(x) {
+    return [-2, -1, 0, 1, 2].map(i => ({
+      x: x + raid.spacing * i, y: -40, vx: 0, vy: 80, item: AIRSTRIKE, age: 0,
+      release: (x + i * raid.spacing - raid.start) / raid.speed,
+    }))
+  }
+  const rng = (seed) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  function ground(map, seed) {
+    const r = rng(seed),
+      a = r() * 4,
+      b = r() * 6
+    const mask = new Uint8Array(W * H),
+      heights = []
+    for (let x = 0; x < W; x++) {
+      const u = Math.min(x, W - x)
+      let y =
+        460 -
+        62 * Math.cos((u - 235) / 97) +
+        25 * Math.sin(x / 76 + a) +
+        13 * Math.sin(x / 31 + b) +
+        4 * Math.sin(x / 11)
+      if (map === 1) y = 475 + 88 * Math.cos((u + 80) / 105) + 22 * Math.sin(x / 44 + a)
+      if (map === 2) y = 420 + 77 * Math.cos((u + 110) / 118) + 20 * Math.sin(x / 39 + b)
+      if (u < 65) y += Math.pow(65 - u, 1.5)
+      if (map === 0)
+        y += 90 * Math.exp(-(((u - 620) / 81) ** 2)) - 52 * Math.exp(-(((u - 430) / 54) ** 2))
+      if (map === 1 && Math.abs(u - 390) < 54) y += 450
+      if (map !== 2 && u > 731) y += Math.pow(u - 731, 1.65)
+      if (map === 2) y -= 90 * Math.exp(-(((u - 680) / 86) ** 2))
+      heights[x] = clamp(Math.round(y), 0, H)
+      for (let j = heights[x]; j < H; j++) {
+        const cave =
+          map === 2
+            ? j > 555 + 55 * Math.sin(x / 92) && j < 675 + 30 * Math.sin(x / 68) && u > 95
+            : ((u - 267) / 113) ** 2 + ((j - 639 + 16 * Math.sin(x / 55)) / 82) ** 2 < 1
+        if (!cave) mask[j * W + x] = 1
+      }
+    }
+    return { mask, heights }
+  }
+  function edit(mask, { x, y, rx, ry, fill }) {
+    for (let j = Math.max(0, Math.ceil(y - ry)); j <= Math.min(H - 1, Math.floor(y + ry)); j++) {
+      const w = rx * Math.sqrt(Math.max(0, 1 - ((j - y) / ry) ** 2))
+      mask.fill(+fill, j * W + clamp(Math.ceil(x - w), 0, W), j * W + clamp(Math.floor(x + w) + 1, 0, W))
+    }
+  }
+  // Positioning and retreat share the same ground speed.
+  const gait = { walk: 64, step: 4, turnTicks: 10, recoverTicks: 6, tapTicks: 23, quickTicks: 7 }
+  // Horizontal, vertical launch speeds in world pixels per second.
+  const jumps = {
+    forward: [230, 362],
+    hop: [-94, 265],
+    up: [0, 398],
+    flip: [-40, 454],
+  }
+  function make(opts = {}) {
+    const { map = 0, seed = 32, count = 2, humans = 1, time = 35 } = opts
+    const { mask, heights } = ground(map, seed),
+      rand = rng(seed + 880),
+      botRandom = rng(seed + 7149)
+    // Keep the closest spawn away from the channel. Vary which seat gets the
+    // outer shelf instead of always putting the last two players by the water.
+    const pairSlots = count <= 4 ? [222, 574] : map === 1 ? [198, 495, 649] : [195, 402, 612]
+    const spots = count === 2 ? [232, 1368] : pairSlots.flatMap((x) => [x, W - x])
+    if (count > 2) {
+      const order = rng(seed * 437 + map * 979 + 65)
+      for (let i = spots.length - 1; i > 0; i--) {
+        const j = Math.floor(order() * (i + 1))
+        ;[spots[i], spots[j]] = [spots[j], spots[i]]
+      }
+    }
+    const players = spots.slice(0, count).map((x, i) => ({
+      damage: 0,
+      throws: 0,
+      x,
+      y: heights[x],
+      vy: 0,
+      vx: 0,
+      hp: 100,
+      dir: x < W / 2 ? 1 : -1,
+      angle: 37,
+      ground: true,
+      pivot: 0,
+      edge: 0,
+      crossEdge: false,
+      prep: null,
+      recovery: 0,
+      distance: 0,
+      walking: false,
+      jumpKind: '',
+      stride: 0,
+      flip: 0,
+      queue: 0,
+      takeoff: null,
+      name: opts.names?.[i] || names[i],
+      bot: i >= humans,
+      ammo: [-1, 3, 1, 2, 2, 1, 1],
+      lastPower: [0, 0],
+      last: 0,
+    }))
+    const s = {
+      map,
+      seed,
+      players,
+      turn: 0,
+      phase: 'aim',
+      n: 0,
+      circuit: 1,
+      retreat: 0,
+      lost: [],
+      tideLosses: 0,
+      wind: 18,
+      tide: sea,
+      clock: time,
+      started: false,
+      shots: [],
+      result: '',
+      turnDamage: 0,
+      changes: [],
+      item: 0,
+      secondShell: false,
+      tilt: 0,
+      tiltAge: 0,
+      power: 0,
+      move: 0,
+      delay: 0,
+      age: 0,
+      events: [],
+      serial: 0,
+      over: '',
+      crate: null,
+    }
+    const solid = (x, y) =>
+      x >= 0 && y >= 0 && x < W && y < H && mask[Math.floor(y) * W + Math.floor(x)] === 1
+    function change(x, y, rx, ry, fill = false) {
+      const m = { x, y, rx, ry, fill }
+      edit(mask, m)
+      s.changes.push(m)
+    }
+    function event(k, x, y, v = 0, player) {
+      s.events.push({ k, x, y, v, player, id: ++s.serial })
+      if (s.events.length > 30) s.events.shift()
+    }
+    const active = () => players[s.turn]
+    function settle(delay = 1) {
+      clearSteps(active())
+      s.phase = 'settle'
+      s.secondShell = false
+      s.practice = false
+      s.tilt = 0
+      s.retreat = 0
+      s.delay = delay
+      s.move = 0
+      s.power = 0
+    }
+    function placement(x, y, item) {
+      if (item === AIRSTRIKE) {
+        const edge = 2 * raid.spacing + 1
+        return { x: clamp(x, edge, W - edge), y: clamp(y, raid.height, s.tide) }
+      }
+      if (item === DYNAMITE) {
+        // The cursor picks a side. Stop at a wall and require a floor within reach.
+        const p = active(), dir = x >= p.x ? 1 : -1
+        // Shorten the reach on an uphill slope instead of aiming through it.
+        let reach = 0
+        while (reach < 34 && !solid(p.x + dir * (reach + 1), p.y - 26)) reach++
+        x = p.x + dir * reach
+        if (reach < 18 || x < 4 || x > W - 4) return null
+        y = Math.floor(p.y) - 25
+        while (y < p.y + 33 && !solid(x, y)) y++
+        if (!solid(x, y) || y >= s.tide - 4) return null
+        return { x, y: y - 1, dir }
+      }
+      if (x < 40 || x > W - 40 || y < 155 || y > s.tide - 10) return null
+      if (item === 2) {
+        if (solid(x, y)) return null
+        while (y < s.tide && !solid(x, y)) y++
+        if (y >= s.tide || players.some((p) => p.hp && Math.hypot(p.x - x, p.y - y) < 41)) return null
+        for (let j = 1; j < 39; j += 3)
+          for (let i = -12; i <= 12; i += 4) if (solid(x + i, y - j - 5)) return null
+        return { x, y: Math.floor(y) }
+      }
+      if (
+        players.some((p) => p.hp && Math.abs(p.x - x) < 114 && Math.abs(p.y - 18 - y) < 44) ||
+        solid(x, y)
+      )
+        return null
+      return { x, y }
+    }
+    function clearSteps(p) {
+      p.prep = null
+      p.queue = 0
+      p.pivot = p.edge = 0
+      p.crossEdge = false
+      p.walking = false
+    }
+    function prepare(p, key) {
+      if (s.power) return
+      if (p.prep) {
+        // Commit on the second tap or when the initial crouch completes.
+        if (key === p.prep.key && key === 'enter') p.prep.kind = 'hop'
+        else if (key === p.prep.key && key === 'backspace') p.prep.kind = 'flip'
+        else return
+        p.prep.left = Math.min(4, p.prep.left)
+        return
+      }
+      if (!p.ground) {
+        if (p.vy > 0) p.queue = { key, left: 15 }
+        return
+      }
+      const kind = key === 'backspace' || key === 'up' || (key === 'jump' && !s.move)
+        ? 'up' : key === 'flip' ? 'flip' : 'forward'
+      if (key === 'jump' && s.move) p.dir = s.move
+      const ticks = key === 'enter' || key === 'backspace' ? gait.tapTicks : gait.quickTicks
+      s.started = true
+      s.tilt = 0
+      p.walking = false
+      p.prep = { key, kind, left: ticks, ticks }
+    }
+    function jump(p, kind) {
+      clearSteps(p)
+      p.takeoff = p.y
+      p.jumpKind = kind
+      p.stride = jumps[kind][0] * p.dir
+      p.flip = kind === 'flip' ? p.dir : 0
+      p.vy = -jumps[kind][1]
+      p.ground = false
+      event('jump', p.x, p.y, kind)
+    }
+    function canRetreat() {
+      return s.phase === 'fly' && s.retreat > 0 && s.players[s.turn].hp > 0
+    }
+    function stopRetreat() {
+      s.retreat = 0
+      s.move = 0
+      clearSteps(active())
+    }
+    function command(type, a, b) {
+      // Move while the shot is in flight. Never permit a second action.
+      if (s.phase !== 'aim' && !(canRetreat() && ['move', 'jump', 'flip'].includes(type))) return
+      const p = active()
+      if (type === 'move') {
+        const previous = s.move
+        s.move = s.power ? 0 : a
+        if (s.move && p.ground) {
+          // A direction pressed during the crouch counts even when the jump
+          // key arrived first. Once airborne, the original trajectory stands.
+          if (p.prep?.key === 'jump') {
+            p.prep.kind = 'forward'
+            p.dir = a
+          } else if (!p.prep) {
+            if (p.edge && previous !== a) {
+              p.crossEdge = p.edge === a
+              p.edge = 0
+            }
+            if (p.dir !== a) p.pivot = canRetreat() || p.walking ? 0 : gait.turnTicks
+            p.dir = a
+          }
+          s.started = true
+        }
+      }
+      if (type === 'tilt') {
+        s.tilt = p.ground && !p.prep && !s.power ? a : 0
+        s.tiltAge = 0
+        if (s.tilt) p.angle = clamp(Math.round(p.angle) + a, -90, 90)
+      }
+      if (type === 'aim' && p.ground && !p.prep) {
+        s.tilt = 0
+        p.dir = a
+        p.angle = clamp(b, -90, 90)
+      }
+      if (type === 'jump' || type === 'flip') {
+        prepare(p, type === 'flip' ? 'flip' : a || 'forward')
+      }
+      if (type === 'select' && !s.secondShell && !s.power && Number.isInteger(a) && p.ammo[a] && !(a === 3 && s.grew)) {
+        s.item = a
+        p.last = p.lastPower[a] || 0
+      }
+      if (type === 'charge' && p.ground && !p.prep && !s.power && s.item < 2) {
+        clearSteps(p)
+        s.move = s.tilt = 0
+        s.started = true
+        // A tap should clear the thrower's immediate blast zone on open ground.
+        // Precision shots retain the low end for deliberate drops and bank shots.
+        s.mouseCharge = a === 'mouse'
+        s.power = s.mouseCharge ? 0.30 : 0.08
+      }
+      if (type === 'cancel') s.power = 0
+      if (type === 'fire' && p.ground && !p.prep && (s.power || s.item === SHOTGUN)) fire()
+      if (type === 'pass') {
+        s.result = 'PASS'
+        settle(0.3)
+      }
+      if (type === 'place' && p.ground && !p.prep && s.item >= 2 && s.item !== SHOTGUN) {
+        const spot = placement(a, b, s.item)
+        if (!spot) return
+        p.ammo[s.item]--
+        s.started = true
+        if (s.item === DYNAMITE || s.item === AIRSTRIKE) {
+          const planted = s.item === DYNAMITE
+          if (planted) {
+            p.dir = spot.dir
+            s.shots.push({ x: spot.x, y: spot.y, item: DYNAMITE, age: 0, rest: true, vx: 0, vy: 0 })
+          } else {
+            p.dir = spot.x > p.x ? 1 : -1
+            s.shots.push(...drops(spot.x))
+          }
+          const heldDir = s.move
+          beginFlight(p, planted ? weapons[DYNAMITE].fuse : 0, spot.x, spot.y)
+          if (planted && heldDir) command('move', heldDir)
+        } else if (s.item === 2) {
+          s.result = 'BLINK'
+          event('blink', p.x, p.y)
+          Object.assign(p, spot, { vx: 0, vy: 0, stride: 0, flip: 0, takeoff: null })
+          event('blink', p.x, p.y)
+          settle()
+        } else {
+          change(a, b, 96, 19, true)
+          event('grow', a, b)
+          s.item = 0
+          p.last = p.lastPower[0]
+          s.grew = true
+        }
+      }
+    }
+    function launch(p, item, power, angle = p.angle, dir = p.dir) {
+      const rad = (angle * Math.PI) / 180
+      const speed = weapons[item].speed * power
+      return {
+        x: p.x,
+        y: p.y - 20,
+        vx: dir * speed * Math.cos(rad),
+        vy: -speed * Math.sin(rad),
+        rotation: 0,
+        spin: dir * (5 + power * 10),
+        age: 0,
+        item,
+      }
+    }
+    function beginFlight(p, retreat, x = p.x, y = p.y) {
+      clearSteps(p)
+      s.move = s.tilt = s.power = 0
+      s.started = true
+      s.phase = 'fly'
+      s.practice = false
+      s.retreat = retreat
+      p.throws++
+      event('fire', x, y, s.item)
+    }
+    function fire() {
+      const p = active()
+      if (s.item === SHOTGUN) {
+        if (!s.secondShell) p.ammo[SHOTGUN]--
+        s.secondShell = !s.secondShell
+        s.shots.push(launch(p, SHOTGUN, 1))
+        s.delay = 0.42
+        beginFlight(p, 0)
+        return
+      }
+      s.shots.push(launch(p, s.item, s.power))
+      if (s.item) p.ammo[s.item]--
+      p.last = p.lastPower[s.item] = s.power
+      beginFlight(p, p.bot ? 0 : 2)
+    }
+    function opening() {
+      return s.players.length >= 3 && s.circuit === 1
+    }
+    function falloff(item, d) {
+      return clamp(1 - (d - 17) / (damageRange(item) - 17), 0, 1)
+    }
+    function damageAt(item, d) {
+      return Math.ceil(weapons[item].damage * falloff(item, d))
+    }
+    function blast(b) {
+      const { x, y, item } = b,
+        r = weapons[item].radius
+      change(x, y, r, r)
+      event(item === SHOTGUN ? 'chip' : 'pop', x, y, r)
+      s.result = 'CRATER'
+      for (const p of players) {
+        if (!p.hp) continue
+        const d = blastDistance(p, b),
+          f = falloff(item, d)
+        if (!f) continue
+        const hit = Math.min(p.hp, damageAt(item, d))
+        if (p !== active()) {
+          active().damage += hit
+          s.turnDamage += hit
+        }
+        p.hp -= hit
+        if (p === active()) {
+          stopRetreat()
+          s.secondShell = false
+        }
+        if (!p.hp) s.lost.push(p.name)
+        // Push away from the blast centre. An exact overlap keeps the old vertical launch.
+        const nx = d ? (p.x - x) / d : 0
+        const ny = d ? (bodyY(p) - y) / d : -1
+        // Opening protection only limits sideways knockback.
+        const kick = opening() ? 42 : weapons[item].kick
+        p.vx = clamp(p.vx + nx * kick * f, -215, 215)
+        p.vy = ny * weapons[item].lift * f
+        p.stride = 0
+        p.flip = 0
+        p.queue = 0
+        p.takeoff = null
+        p.ground = false
+        clearSteps(p)
+        p.jumpKind = ''
+        event('hurt', p.x, p.y - 58, hit, players.indexOf(p))
+      }
+      if (s.crate && Math.hypot(s.crate.x - x, s.crate.y - y) < r) s.crate = null
+    }
+    function drift(b) {
+      b.age += dt
+      const spec = weapons[b.item]
+      b.vy += spec.gravity * dt
+      b.vx += s.wind * spec.wind * dt
+      if (b.item === 1) b.rotation += b.spin * dt
+      b.x += b.vx * dt
+      b.y += b.vy * dt
+    }
+    // Advance the preview and the live throw over the same terrain pixels.
+    function trace(b) {
+      const x = b.x,
+        y = b.y
+      drift(b)
+      const dx = b.x - x,
+        dy = b.y - y
+      const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))) || 1
+      for (let i = 1; i <= steps; i++) {
+        const tx = x + (dx * i) / steps,
+          ty = y + (dy * i) / steps
+        if (ty >= s.tide || tx < 0 || tx >= W) {
+          b.x = tx
+          b.y = ty
+          return 'out'
+        }
+        const terrain = solid(tx, ty)
+        let target
+        if (!terrain)
+          for (const p of players) {
+            if (
+              p.hp &&
+              (p !== active() || b.age > 0.27) &&
+              (p.x - tx) ** 2 + (p.y - 18 - ty) ** 2 < 21 ** 2
+            ) {
+              target = p
+              break
+            }
+          }
+        if (terrain || target) {
+          b.x = tx - dx / steps
+          b.y = ty - dy / steps
+          return target || 'ground'
+        }
+      }
+      return null
+    }
+    function bounce(b, contact, trial = false) {
+      let nx = 0,
+        ny = 0
+      if (contact === 'ground') {
+        // Fit the local edge, even when a previous throw left only a thin shelf.
+        let n = 0,
+          x = 0,
+          y = 0,
+          xx = 0,
+          yy = 0,
+          xy = 0
+        for (let dx = -5; dx <= 5; dx++)
+          for (let dy = -5; dy <= 5; dy++) {
+            const u = b.x + dx,
+              v = b.y + dy
+            if (dx * dx + dy * dy > 26 || !solid(u, v)) continue
+            if (solid(u - 1, v) && solid(u + 1, v) && solid(u, v - 1) && solid(u, v + 1)) continue
+            n++
+            x += dx
+            y += dy
+            xx += dx * dx
+            yy += dy * dy
+            xy += dx * dy
+          }
+        if (n >= 3) {
+          const tangent = 0.5 * Math.atan2(2 * (n * xy - x * y), n * (xx - yy) - x * x + y * y)
+          nx = Math.sin(tangent)
+          ny = -Math.cos(tangent)
+          if (nx * b.vx + ny * b.vy > 0) {
+            nx = -nx
+            ny = -ny
+          }
+        }
+      } else {
+        nx = b.x - contact.x
+        ny = b.y - contact.y + 18
+      }
+      const length = Math.hypot(nx, ny) || 1
+      nx /= length
+      ny /= length
+      let dot = b.vx * nx + b.vy * ny
+      if (dot >= 0) {
+        const speed = Math.hypot(b.vx, b.vy) || 1
+        nx = -b.vx / speed
+        ny = -b.vy / speed
+        dot = -speed
+      }
+      if (!trial && dot < -85) event('bounce', b.x, b.y, Math.min(1, -dot / 500))
+      // A glancing hit keeps more of its sideways speed. Rubberised shells
+      // lose energy at each impact, with a softer rebound off a player.
+      const tangent = contact === 'ground' ? 0.78 : 0.64
+      const rebound = contact === 'ground' ? 0.48 : 0.32
+      b.vx = tangent * b.vx - (tangent + rebound) * dot * nx
+      b.vy = tangent * b.vy - (tangent + rebound) * dot * ny
+      b.spin = clamp(b.vx / 21, -15, 15)
+      if (Math.hypot(b.vx, b.vy) < 45 && ny < -0.72 && contact === 'ground') {
+        b.rest = true
+        b.vx = b.vy = b.spin = 0
+      } else {
+        b.x += nx * 1.2
+        b.y += ny * 1.2
+      }
+    }
+    function advanceShot(b, trial) {
+      if (b.item === AIRSTRIKE && b.age < b.release) {
+        b.age += dt
+        if (b.age >= b.release) b.y = raid.height
+        return null
+      }
+      let contact = null
+      if (b.rest) b.age += dt
+      else contact = trace(b)
+      if (contact === 'out') return 'out'
+      if (b.item === SHOTGUN && b.y < 0) return 'out'
+      const fuse = weapons[b.item].fuse
+      if (!fuse) return contact || b.age >= 5 ? 'impact' : null
+      if (b.age + 1e-9 >= fuse) return 'impact'
+      if (contact) bounce(b, contact, trial)
+      return null
+    }
+    function projectile(b) {
+      const result = advanceShot(b, false)
+      if (result === 'out') {
+        if (b.y >= s.tide) event('splash', b.x, s.tide)
+        s.result = b.y >= s.tide ? 'SPLASH' : 'WIDE'
+      } else if (result === 'impact') blast(b)
+      else s.shots.push(b)
+    }
+    function drown(p) {
+      p.hp = 0
+      s.lost.push(p.name)
+      event('splash', p.x, s.tide)
+    }
+    function supported(x, y, depth) {
+      // Check the actual mask, including freshly cut craters and platforms.
+      for (let down = -gait.step; down <= depth; down++) if (solid(x, y + down)) return true
+      return false
+    }
+    function move(p) {
+      if (!p.hp) return
+      const control = (s.phase === 'aim' || canRetreat()) && p === active()
+      if (p.queue) {
+        if (p.ground && control) {
+          prepare(p, p.queue.key)
+          p.queue = 0
+        } else if (--p.queue.left <= 0) p.queue = 0
+      }
+      if (p.recovery) p.recovery--
+      if (p.pivot) p.pivot--
+      if (p.prep && control && !p.recovery && --p.prep.left <= 0) jump(p, p.prep.kind)
+      // Airborne input can request a walk after landing but never steers the arc.
+      let moving = control && p.ground && !p.prep && !p.recovery && !p.pivot ? s.move : 0
+      if (moving) p.dir = moving
+      // Catch a held run at a drop. A second press walks off deliberately.
+      // Never catch a jumping, falling or knocked-back player.
+      if (moving && canRetreat() && !p.vx && !p.crossEdge) {
+        const next = p.x + moving * gait.walk * dt
+        if (!supported(next, p.y, gait.step) && !supported(next + 2 * moving, p.y, 12)) {
+          p.edge = moving
+          moving = 0
+        }
+      }
+      if (p.ground) p.stride = moving * gait.walk
+      const before = p.x
+      const dx = (p.stride + p.vx) * dt
+      if (dx) {
+        const next = clamp(p.x + dx, 2, W - 2)
+        // Solidity uses whole pixels. Include the last fraction of upward travel
+        // so a single sloping pixel at takeoff cannot cancel horizontal motion.
+        const step = p.ground ? gait.step : p.vy < 0 ? Math.min(3, Math.ceil(-p.vy * dt)) : 0
+        let up = 0
+        while (up <= step && solid(next, p.y - 1 - up)) up++
+        if (up <= step && ![5, 12, 20, 30].some((h) => solid(next, p.y - h - up))) {
+          p.x = next
+          if (p.ground) p.y -= up
+        } else {
+          p.vx = 0
+          p.stride = 0
+        }
+      }
+      p.walking = !!moving && p.x !== before
+      if (p.walking) p.distance += Math.abs(p.x - before)
+      p.vx *= p.ground ? 0.9 : 0.997
+      p.vy += g * dt
+      const dest = p.y + p.vy * dt
+      // Sweep the whole vertical step. A thin ledge must still catch a falling player.
+      let foot = Math.floor(p.y)
+      const bottom = dest + (p.ground && dx ? gait.step : 0)
+      while (foot <= bottom && !solid(p.x, foot)) foot++
+      if (p.vy < 0 && solid(p.x, dest - 32)) p.vy = 0
+      else if (p.vy >= 0 && foot <= bottom) {
+        p.stride = 0
+        p.flip = 0
+        // A voluntary jump earns its own height back. Only a real drop hurts.
+        const dropSpeed = p.takeoff == null ? p.vy : Math.sqrt(2 * g * Math.max(0, foot - p.takeoff))
+        p.takeoff = null
+        if (!p.ground && dropSpeed > 545) {
+          const amount = Math.min(p.hp, Math.floor((dropSpeed - 500) / 7))
+          p.hp -= amount
+          if (p === active()) stopRetreat()
+          if (!p.hp) s.lost.push(p.name)
+          event('hurt', p.x, foot - 40, amount, players.indexOf(p))
+          if (s.phase === 'aim' && p === active()) {
+            s.result = 'FALL'
+            settle()
+          }
+        }
+        p.y = foot
+        if (!p.ground) p.recovery = gait.recoverTicks
+        p.ground = true
+        p.jumpKind = ''
+        p.vy = 0
+      } else {
+        p.y = dest
+        if (p.ground) {
+          // A ledge is a fall. Leave with a fraction of the last footstep.
+          p.stride *= 0.35
+          p.crossEdge = false
+          p.edge = 0
+          if (p === active()) s.tilt = 0
+        }
+        p.ground = false
+        p.walking = false
+      }
+      if (p.hp && p.y > s.tide + 5) {
+        drown(p)
+        s.result = 'SPLASH'
+        if (p === active()) stopRetreat()
+        if (s.phase === 'aim' && p === active()) {
+          plan = null
+          settle()
+        }
+      }
+      if (p.hp && s.crate && Math.hypot(p.x - s.crate.x, p.y - s.crate.y) < 41) {
+        s.crate = null
+        p.hp = Math.min(100, p.hp + 22)
+        p.ammo[1]++
+        p.ammo[2]++
+        event('bonus', p.x, p.y - 55)
+      }
+    }
+    function finishIfDecided() {
+      const alive = players.filter((p) => p.hp)
+      if (alive.length > 1) return false
+      s.phase = 'end'
+      s.over = alive.length ? alive[0].name + ' wins!' : 'Draw!'
+      return true
+    }
+    function nextSeat() {
+      for (let offset = 1; offset < s.players.length; offset++) {
+        const candidate = (s.turn + offset) % s.players.length
+        if (s.players[candidate].hp) return candidate
+      }
+      return -1
+    }
+    function nextTide() {
+      const next = nextSeat()
+      if (next < 0 || s.phase === 'tide' || s.phase === 'end') return s.tide
+      if (s.circuit < 4 || (s.circuit === 4 && next > s.turn)) return s.tide
+      // The highest possible Sprout surface is y=136. It too must flood.
+      return Math.max(100, s.tide - 25)
+    }
+    function advance() {
+      plan = null
+      if (finishIfDecided()) return
+      // Settle the entire rise before selecting a survivor. Tide casualties
+      // never acquire or consume a turn, and never trigger a second rise.
+      const level = nextTide()
+      if (level < s.tide) {
+        s.tide = level
+        if (s.crate?.y > s.tide) s.crate = null
+        const previous = s.lost.length
+        for (const p of players) if (p.hp && p.y > s.tide + 5) drown(p)
+        s.tideLosses = s.lost.length - previous
+        if (s.tideLosses) {
+          s.phase = 'tide'
+          s.delay = 0.85
+          s.result = 'HIGH TIDE'
+          return
+        }
+      }
+      const next = nextSeat()
+      if (next < s.turn) s.circuit++
+      s.turn = next
+      s.n++
+      s.turnDamage = 0
+      s.result = ''
+      s.lost = []
+      s.tideLosses = 0
+      s.phase = 'aim'
+      s.clock = time
+      s.started = true
+      s.age = 0
+      s.item = 0
+      s.secondShell = false
+      active().last = active().lastPower[0]
+      s.grew = false
+      s.wind = Math.round(rand() * 152 - 76)
+      if (s.n % 3 === 1 && !s.crate && s.tide > 160)
+        s.crate = { x: Math.floor(405 + rand() * 790), y: 110 }
+    }
+    // Computer turns go through the same commands as a human turn. Only the
+    // candidate throws below run in isolation; no real edits, pickups or sounds.
+    let plan
+    const opponents = () => players.filter((q) => q.hp && q !== active())
+    function headClear(x, y, height) {
+      for (let h = 35; h <= height; h++) if (solid(x, y - h)) return false
+      return true
+    }
+    function platform(p) {
+      if (!p.ammo[3] || !headClear(p.x, p.y, 224)) return null
+      const low = s.tide - p.y < 150
+      const rim = [-65, 65].every((dx) => solid(p.x + dx, p.y - 46))
+      if (!low && !rim) return null
+      for (const dir of [p.x < W / 2 ? 1 : -1, p.x < W / 2 ? -1 : 1]) {
+        // Set the edge just beyond the bot so it can flip onto the new shelf.
+        const x = p.x + dir * 128,
+          y = p.y - 80
+        if (!placement(x, y, 3) || x < 100 || x > W - 100) continue
+        if ([20, 55, 90].some((dx) => !headClear(p.x + dir * dx, p.y, 215))) continue
+        return { dir, x, y }
+      }
+    }
+    function walkGoal(p) {
+      let best = -Infinity,
+        goal = p.x
+      const others = opponents()
+      for (const dir of [1, -1]) {
+        let y = p.y
+        for (let d = 0; d <= 84; d += 3) {
+          const x = p.x + dir * d
+          if (x < 36 || x >= W - 36) break
+          let next = y - 5
+          while (next <= y + 5 && !solid(x, next)) next++
+          if (next > y + 5 || solid(x, next - 1) || next >= s.tide - 12 || !headClear(x, next, 39)) break
+          y = next
+          let score = (p.y - y) * 0.5 - d * 0.1
+          if (!headClear(x, y, 112)) score -= 50
+          // Leave room for a landing after the next hit.
+          for (const side of [-1, 1]) if (!solid(x + side * 48, y + 52)) score -= 24
+          const near = others.find(q => Math.hypot(q.x - x, q.y - y) < 105)
+          if (near) {
+            const gap = Math.abs(near.x - x)
+            const canPlant = p.ammo[DYNAMITE] && gap > 40 && gap < 80 &&
+              Math.abs(near.y - y) < 45 && retreatPath({ x, y }, Math.sign(x - near.x))
+            score += canPlant ? 80 - Math.abs(gap - 54) : -68
+          }
+          if (s.crate && Math.abs(x - s.crate.x) < 24 && Math.abs(s.crate.y - y) < 220) score += 90
+          if (score > best) {
+            best = score
+            goal = x
+          }
+        }
+      }
+      return goal
+    }
+    function escape(p) {
+      if (!p.ammo[2]) return null
+      let best = -Infinity,
+        spot
+      const others = opponents()
+      const xs = Array.from({ length: 39 }, (_, i) => 80 + 38 * i)
+      if (s.crate) xs.unshift(s.crate.x)
+      for (const x of xs) {
+        const at = placement(x, 155, 2)
+        if (!at || Math.abs(x - p.x) < 105 || at.y > s.tide - 60) continue
+        if (!solid(x - 42, at.y + 48) || !solid(x + 42, at.y + 48)) continue
+        const clearance = Math.min(...others.map((q) => Math.abs(q.x - x)))
+        const pickup = s.crate?.x === x && Math.abs(s.crate.y - at.y) < 180
+        const score = Math.min(clearance, 340) * 0.35 - at.y + (pickup ? 140 : 0)
+        if (score > best) {
+          spot = { x, y: 155 }
+          best = score
+        }
+      }
+      return spot
+    }
+
+    // A bot may plant only if it can walk out of the blast without jumping.
+    function retreatPath(p, dir) {
+      let y = p.y
+      for (let d = 2; d <= 176; d += 2) {
+        const x = p.x + d * dir
+        if (x < 25 || x > W - 25) return false
+        let foot = y - 3
+        while (foot <= y + 3 && !solid(x, foot)) foot++
+        if (foot > y + 3 || foot > s.tide - 15 || !headClear(x, foot, 35) || solid(x, foot - 1)) return false
+        y = foot
+      }
+      return true
+    }
+    // Sample a bounded number of plausible flight times per target.
+    function ideas(p) {
+      const choices = []
+      for (const q of opponents()) {
+        const dx = q.x - p.x,
+          dy = q.y - p.y
+        const distance = Math.hypot(dx, dy)
+        const dir = dx < 0 ? -1 : 1
+        if (s.secondShell || (p.ammo[SHOTGUN] && distance < 640)) {
+          const angle = Math.atan2(-dy - 2, Math.abs(dx)) * 180 / Math.PI
+          choices.push({ item: SHOTGUN, angle, dir, power: 1 })
+        }
+        if (s.secondShell) continue
+        if (p.ammo[DYNAMITE] && distance < 98 && retreatPath(p, -dir)) {
+          const spot = placement(q.x, q.y, DYNAMITE)
+          if (spot) choices.push({ item: DYNAMITE, ...spot })
+        }
+        if (p.ammo[AIRSTRIKE] && Math.abs(dx) > 240) {
+          const pos = placement(q.x, q.y, AIRSTRIKE)
+          choices.push({ item: AIRSTRIKE, ...pos, dir })
+        }
+        const rocket = weapons[0]
+        for (const k of [0.58, 0.82, 1, 1.23, 1.55]) {
+          const t = Math.max(0.36, Math.sqrt(2 * distance / rocket.gravity)) * k
+          const vx = dx / t - (s.wind * rocket.wind * t) / 2
+          const vy = dy / t - (rocket.gravity * t) / 2
+          const power = Math.hypot(vx, vy) / rocket.speed
+          if (power > 1.07) continue
+          const angle = clamp(Math.round(Math.atan2(-vy, Math.abs(vx)) * 180 / Math.PI), -65, 84)
+          choices.push({ item: 0, angle, dir: vx < 0 ? -1 : 1, power: clamp(power, 0.17, 0.99) })
+        }
+        if (!p.ammo[1] || Math.abs(dx) <= 115) continue
+        const grenade = weapons[1]
+        for (const k of [0.58, 0.78, 1.1, 1.36]) {
+          const t = Math.max(0.36, Math.sqrt(2 * distance / grenade.gravity)) * k
+          const vx = 0.72 * dx / t, vy = dy / t - (grenade.gravity * t) / 2
+          choices.push({
+            item: 1,
+            dir: dx < 0 ? -1 : 1,
+            angle: clamp(Math.round(Math.atan2(-vy, Math.abs(vx)) * 180 / Math.PI), -50, 78),
+            power: clamp(Math.hypot(vx, vy) / grenade.speed, 0.18, 0.98),
+          })
+        }
+      }
+      return choices
+    }
+    function evaluate(p, choice) {
+      const { item, angle, dir, power } = choice
+      if (item === AIRSTRIKE) {
+        let score = -12
+        for (const bomb of drops(choice.x)) {
+          let result
+          do { result = advanceShot(bomb, true) } while (!result)
+          if (result === 'out') continue
+          for (const q of opponents()) {
+            const d = Math.hypot(q.x - bomb.x, q.y - 18 - bomb.y)
+            score += Math.min(q.hp, damageAt(item, d)) * (opening() && q.hp < 100 ? -.5 : 1)
+          }
+        }
+        return { score, risk: 0 }
+      }
+      if (item === DYNAMITE) {
+        const score = Math.max(...opponents().map(q =>
+          damageAt(item, Math.hypot(q.x - choice.x, q.y - 18 - choice.y))))
+        return { score: score - 7, risk: 0 }
+      }
+      const b = launch(p, item, power, angle, dir)
+      let result
+      do { result = advanceShot(b, true) } while (!result && !b.rest)
+      if (result === 'out') return { risk: 0, score: -Infinity }
+      let risk = 0, benefit = 0, nearest = Infinity
+      for (const q of players) {
+        if (!q.hp) continue
+        const d = Math.hypot(q.x - b.x, q.y - 18 - b.y)
+        const expected = damageAt(item, d)
+        if (q === p) {
+          risk += expected
+          continue
+        }
+        const wounded = opening() && !s.secondShell && q.hp < 100
+        benefit += Math.min(q.hp, expected) * (wounded ? -0.6 : 1)
+        nearest = Math.min(nearest, d + (wounded ? 155 : 0))
+      }
+      if (item === SHOTGUN && !s.secondShell) benefit *= 1.89
+      const cost = item === 1 ? (opening() ? 9 : 3) : 0
+      return { risk, score: benefit - cost - risk * 3 - Math.min(nearest, 300) * 0.05 }
+    }
+    function onChargeTick(choice) {
+      if (choice.item >= SHOTGUN) return choice
+      const step = dt * 0.59
+      const power = Math.min(1, 0.08 + step * Math.ceil((choice.power - 0.08) / step))
+      return { ...choice, power }
+    }
+    function planThrow(p) {
+      // Aim is intentionally fallible. Don't resample misses until the bot hits.
+      const choice = plan.best
+      if (!s.secondShell && (!choice || plan.score < 0 || s.tide - p.y < 55)) {
+        const spot = escape(p)
+        if (spot) {
+          command('select', 2)
+          command('place', spot.x, spot.y)
+          return
+        }
+      }
+      if (!choice) {
+        command('pass')
+        return
+      }
+      if (choice.item >= SHOTGUN) {
+        plan.throw = choice
+        plan.release = s.age + 0.55
+        command('select', choice.item)
+        command('aim', choice.dir, choice.item === SHOTGUN ? choice.angle + botRandom() * 4 - 2 : 0)
+        return
+      }
+      let attempt = onChargeTick({
+        ...choice,
+        angle: clamp(choice.angle + Math.round((botRandom() - 0.5) * 7), -70, 87),
+        power: clamp(choice.power + (botRandom() - 0.5) * 0.15, 0.17, 1),
+      })
+      if (evaluate(p, attempt).risk > 0) attempt = choice
+      plan.throw = attempt
+      plan.release = s.age + 0.46
+      command('select', attempt.item)
+      command('aim', attempt.dir, attempt.angle)
+    }
+    function computer(p) {
+      if (s.age < 0.22) return
+      if (!plan) {
+        if (!p.ground) return
+        const shelf = !s.secondShell && platform(p)
+        plan = { goal: s.secondShell ? null : walkGoal(p), score: -Infinity }
+        if (shelf) {
+          command('select', 3)
+          command('place', shelf.x, shelf.y)
+          command('aim', -shelf.dir, 40)
+          command('flip')
+          plan.goal = null
+          return
+        }
+      }
+      if (plan.goal != null && s.age < 1.7 && p.ground && Math.abs(p.x - plan.goal) > 2) {
+        command('move', Math.sign(plan.goal - p.x))
+        return
+      }
+      plan.goal = null
+      s.move = 0
+      if (!p.ground || s.age < 0.8) return
+      if (!plan.throw) {
+        plan.choices ??= ideas(p).map(onChargeTick)
+        // One trial per physics step keeps the decision off the critical frame.
+        const choice = plan.choices.pop()
+        if (choice) {
+          const { risk, score } = evaluate(p, choice)
+          const value = score + botRandom() * 9
+          if (!risk && value > plan.score) {
+            plan.score = value
+            plan.best = choice
+          }
+        } else planThrow(p)
+        return
+      }
+      if (s.age >= plan.release) {
+        const shot = plan.throw
+        if (shot.item === SHOTGUN) return command('fire')
+        if (shot.item === DYNAMITE || shot.item === AIRSTRIKE) {
+          command('place', shot.x, shot.y)
+          if (shot.item === DYNAMITE) command('move', -shot.dir)
+          return
+        }
+        if (!s.power) command('charge')
+        if (s.power + 1e-8 >= plan.throw.power) command('fire')
+      }
+    }
+    function tick() {
+      if (s.phase === 'end') return
+      for (const p of players) move(p)
+      if (s.crate) {
+        if (!solid(s.crate.x, s.crate.y)) s.crate.y += 2
+        if (s.crate.y > s.tide) s.crate = null
+      }
+      if (s.phase === 'aim') {
+        if (s.tilt) {
+          s.tiltAge += dt
+          if (s.tiltAge > 0.14) {
+            const speed = 19 + 43 * clamp((s.tiltAge - 0.34) / 0.46, 0, 1)
+            active().angle = clamp(active().angle + s.tilt * dt * speed, -90, 90)
+          }
+        }
+        if (s.started || active().bot) {
+          s.clock -= dt
+          s.age += dt
+        }
+        if (active().bot) computer(active())
+        if (s.power) {
+          // After 110 ticks the tap-friendly ramp rejoins the existing charge curve.
+          const rate = s.mouseCharge && s.power < 0.62 ? 0.35 : 0.59
+          s.power = Math.min(1, s.power + dt * (s.practice ? 0.28 : rate))
+          if (s.power === 1) {
+            fire()
+            plan = null
+            return
+          }
+        }
+        if (s.clock <= 0) {
+          s.result = 'TIME UP'
+          settle(0.5)
+          plan = null
+        }
+      } else if (s.phase === 'fly') {
+        if (s.retreat > 0 && (s.retreat -= dt) <= 0) stopRetreat()
+        if (active().bot && s.item === DYNAMITE && s.move &&
+          Math.abs(active().x - s.shots[0].x) >= damageRange(DYNAMITE) + 4) stopRetreat()
+        const prev = s.shots
+        s.shots = []
+        prev.forEach(projectile)
+        if (!s.shots.length) {
+          // The second shell is part of the same turn, even if the first missed.
+          if (s.secondShell && active().hp && opponents().length) {
+            if ((s.delay -= dt) > 0 || players.some(q => q.hp && !q.ground)) return
+            s.phase = 'aim'
+            s.clock = 6
+            s.age = 0
+            plan = null
+            event('pump', active().x, active().y)
+            return
+          }
+          const miss = (s.result === 'WIDE' || s.result === 'SPLASH') && !s.lost.length && !s.turnDamage
+          settle(miss ? 0.55 : 1)
+        }
+      } else if ((s.delay -= dt) <= 0 && players.every((p) => !p.hp || p.ground)) advance()
+    }
+    return {
+      s,
+      mask,
+      heights,
+      solid,
+      placement,
+      command,
+      tick,
+      launch,
+      drift,
+      trace,
+      opening,
+      nextTide,
+      nextSeat,
+      canRetreat,
+    }
+  }
+  return { make, gait, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp }
+})()
+if (typeof module !== 'undefined') module.exports = Tide

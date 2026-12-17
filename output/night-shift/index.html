@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pop Tide • Night Shift • Local study</title>
+  <link rel="stylesheet" href="../../style.css" /><link rel="stylesheet" href="night.css" />
+  <main class="night">
+    <canvas width="1600" height="900" aria-label="Pop Tide battlefield"></canvas>
+    <div class="logo">POP<span>TIDE</span></div>
+    <nav>
+      <button id="compare" title="Switch between the study and original artwork (V)">Original  [V]</button>
+      <button id="review" title="Watch the last launch (R)" hidden>Replay  [R]</button>
+      <button id="audio" title="Toggle sounds" aria-label="Toggle sounds">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor" />
+          <path d="M16 8q4 4 0 8M19 5q7 7 0 14" />
+        </svg>
+      </button>
+      <button id="fullscreen" aria-label="Fullscreen" title="Fullscreen">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></svg>
+      </button>
+      <button id="help" title="How to play">?</button>
+      <button id="menu">☰ &nbsp;Match</button>
+    </nav>
+    <button id="tray" aria-label="Toggle inventory (I)"></button>
+    <div id="tools"></div>
+    <dialog id="panel"></dialog>
+  </main>
+  <script src="arena.js"></script>
+  <script src="../../art.js"></script>
+  <script src="../../game.js"></script>
+  <script src="scenery.js"></script>
+  <script src="players.js"></script>
+  <script src="sound.js"></script>
+  <script src="lettering.js"></script>
+  <script src="study.js"></script>
+  <script src="controls.js"></script>
+</html>
+
+

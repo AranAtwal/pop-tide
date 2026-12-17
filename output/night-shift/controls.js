@@ -1,0 +1,140 @@
+// The local study owns movement and shooting. Keep the shared menus and camera.
+;(() => {
+  const { SHOTGUN, DYNAMITE } = Tide
+  const canAim = () => s.item < 2 || s.item === SHOTGUN || s.item === DYNAMITE
+  const previousDown = window.onkeydown
+  const previousUp = window.onkeyup
+  const pan = canvas.onpointermove
+  const press = canvas.onpointerdown
+  const jumpKeys = {
+    Space: 'jump', KeyW: 'jump', KeyS: 'flip',
+    Enter: 'enter', NumpadEnter: 'enter', Backspace: 'backspace',
+  }
+  let tracking = false
+  let pointerGame, pointerTurn
+
+  // A second direction takes priority immediately, including during escape.
+  // Releasing it resumes the direction that is still held.
+  movement = function () {
+    let dir = 0
+    for (const key of keys) {
+      if (key === 'KeyA' || key === 'ArrowLeft') dir = -1
+      if (key === 'KeyD' || key === 'ArrowRight') dir = 1
+    }
+    cmd('move',dir)
+  }
+
+  function aimAtCursor(e) {
+    mouse = coords(e)
+    tracking = true
+    pointerGame = game
+    pointerTurn = s.n
+    if (myTurn() && canAim() && (!s.move || held)) point()
+  }
+  // Movement chooses takeoff direction. Once planted, keep sighted on the cursor
+  // even if the target hasn't moved since the player jumped or walked.
+  night.syncInput = () => {
+    if (game !== pointerGame || s.n !== pointerTurn) tracking = false
+    if (held && !s.power) {
+      held = false
+      if (retreating()) movement()
+    }
+    if (tracking && myTurn() && !drag && canAim() && !s.move && !s.tilt) point()
+  }
+  canvas.onpointermove = e => {
+    if (drag) pan(e)
+    else aimAtCursor(e)
+  }
+  canvas.onpointerleave = () => { if (!held) tracking = false }
+  canvas.onpointerdown = e => {
+    if (e.button !== 0) {
+      tracking = false
+      press(e)
+      return
+    }
+    if (drag || !myTurn() || s.power || !who().ground || who().prep) return
+    audioStart()
+    if (s.item === SHOTGUN) {
+      aimAtCursor(e)
+      point()
+      cmd('fire')
+      return
+    }
+    if (s.item >= 2) {
+      mouse = coords(e)
+      const {x,y} = world()
+      cmd('place',x,y)
+      return
+    }
+    aimAtCursor(e)
+    cmd('charge', e.shiftKey ? 'precision' : 'mouse')
+    held = !!s.power
+    if (held) {
+      point()
+      canvas.setPointerCapture(e.pointerId)
+    }
+  }
+  window.onpointerup = e => {
+    if (e.button !== 0) {
+      drag = null
+      return
+    }
+    if (!held) return
+    aimAtCursor(e)
+    held = false
+    if (s.power) cmd('fire')
+    if (retreating()) movement()
+  }
+  canvas.onpointercancel = () => { tracking = false; release() }
+  window.addEventListener('blur', () => { tracking = false })
+
+  window.onkeydown = e => {
+    if (panel.open || e.ctrlKey || e.altKey || e.metaKey) return
+    const key = e.code
+    const jump = jumpKeys[key]
+    if (jump || key.startsWith('Arrow')) e.preventDefault()
+    if (e.repeat) return
+    if (/^Digit[1-7]$/.test(key)) {
+      if (myTurn()) {
+        audioStart()
+        tip = ''
+        select(Number(key.at(-1))-1)
+      }
+      return
+    }
+    if (jump) {
+      if ((myTurn() || retreating()) && !s.power) {
+        audioStart()
+        cmd('jump',jump)
+      }
+      return
+    }
+    if (key === 'ArrowUp' || key === 'ArrowDown') tracking = false
+    previousDown(e)
+  }
+  window.onkeyup = e => {
+    // The shared client fires on Space release. Here Space only jumps.
+    if (e.code !== 'Space') previousUp(e)
+  }
+  document.querySelector('main').addEventListener('click', e => {
+    if (!panel.open && e.detail) e.target.closest('button')?.blur()
+  })
+  help = function () {
+    dialog('How to play', `
+      <table><tr><th>Action</th><th>Control</th></tr>
+      <tr><td>Walk</td><td>A / D</td></tr>
+      <tr><td>Jump</td><td>W or Space</td></tr>
+      <tr><td>Backflip</td><td>S</td></tr>
+      <tr><td>Aim</td><td>Move the mouse</td></tr>
+      <tr><td>Fire</td><td>Left click</td></tr></table>
+      <p>Hold A or D as you jump to travel left or right. Your path is set at takeoff. During retreat you run automatically with A or D. At a drop, jump or press the direction again to step off.</p>
+      <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Click for a short shot or hold and release for more power. Full power fires automatically. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
+      <p>Rockets follow the wind and explode on contact. Grenades bounce for three seconds. You can move for up to two seconds after firing.</p>
+      <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either. Crates refill grenades and Blink.</p>
+      <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>
+      <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
+      <p><strong>7 Air Strike</strong> &nbsp; Click to call five bombs over the marked strip. They hit the first thing below them.</p>
+      <p class="mini">Right click toggles the tray. Scroll to zoom, right-drag to pan, F resets. Hold E to speed up bots. P passes. V switches the artwork. Press R to preview the selected weapon before your first shot, or replay the last shot.</p>`)
+  }
+  $('help').onclick = help
+})()
