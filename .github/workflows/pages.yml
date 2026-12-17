@@ -19,6 +19,8 @@ jobs:
         with:
           persist-credentials: false
       - run: node scripts/build-site.cjs
+        env:
+          ROOM_SERVER: ${{ vars.ROOM_SERVER }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

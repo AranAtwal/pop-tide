@@ -38,7 +38,7 @@ function send(data) {
 }
 function cmd(type, a, b) {
   if (!myTurn() && !(retreating() && ['move', 'jump', 'flip'].includes(type))) return
-  if (online) send({ type, a, b })
+  if (online) send({ type, a, b, round, turn: s.n })
   else game.command(type, a, b)
 }
 function audioStart() {
@@ -800,6 +800,10 @@ function frame(t) {
   const d = Math.max(0, Math.min(0.125, (t - last) / 1000))
   last = t
   if (!panel.open || (online && ready && round !== -1)) {
+    if (online && myTurn()) {
+      const practice = keys.has('ShiftLeft') || keys.has('ShiftRight')
+      if (practice !== !!s.practice) cmd('practice', practice)
+    }
     if (!online) {
       s.practice = myTurn() && (keys.has('ShiftLeft') || keys.has('ShiftRight'))
       const fast = accelerating()
@@ -856,7 +860,8 @@ function roomForm(id) {
   }
 }
 function leave() {
-  online = false
+  online = ready = host = false
+  roomOpts = {}
   socket?.close()
   socket = null
   room = ''
@@ -903,24 +908,29 @@ function roomMenu() {
 }
 function connect() {
   online = true
+  ready = false
   seat = -1
-  dialog('Connecting…', '<button id="leave">Leave</button>', false)
+  dialog('Connecting…', '<p>The free server may take a minute to wake up.</p><button id="leave">Leave</button>', false)
   $('leave').onclick = leave
   const ws = (socket = new WebSocket(
-    (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host,
+    document.querySelector('meta[name="room-server"]')?.content ||
+      (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host,
   ))
-  ws.onopen = () =>
+  ws.onopen = () => {
+    if (socket !== ws) return
     send({
       type: 'join',
       name: connectedName,
       id: room,
       secret: sessionStorage.getItem('tide:' + room),
-      ...roomOpts,
+      map: roomOpts.map, time: roomOpts.time,
     })
+  }
   ws.onmessage = (e) => {
     if (socket !== ws) return
     const msg = JSON.parse(e.data)
     if (msg.kind === 'error') {
+      if ($('message')) { $('message').textContent = msg.reason; return }
       dialog(
         'Room unavailable',
         '<p>' + msg.reason + '</p><button id="leave">Back to local</button>',
@@ -956,6 +966,9 @@ function connect() {
     for (const m of state.changes.slice(s.changes.length)) Tide.edit(game.mask, m)
     // Keep the same player objects used by placement and trajectory previews.
     players.forEach((p, i) => Object.assign(s.players[i], p))
+    for (const key of Object.keys(s)) {
+      if (key !== 'players' && !(key in state)) delete s[key]
+    }
     Object.assign(s, state)
   }
   ws.onclose = () => {
@@ -973,7 +986,7 @@ function connect() {
 }
 if (location.protocol.startsWith('http')) {
   const code = new URLSearchParams(location.search).get('room')
-  if (code && /^[a-f0-9]{12}$/.test(code)) {
+  if (code && /^[a-f0-9]{32}$/.test(code)) {
     if (sessionStorage.getItem('tide:' + code)) {
       room = code
       connect()

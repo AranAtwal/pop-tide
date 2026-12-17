@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: pop-tide-aranatwal
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm ci --prefix multiplayer --omit=dev && node scripts/build-site.cjs --rooms
+    startCommand: node multiplayer/server.cjs
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: "24"

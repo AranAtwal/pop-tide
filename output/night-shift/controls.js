@@ -35,7 +35,7 @@
   // even if the target hasn't moved since the player jumped or walked.
   night.syncInput = () => {
     if (game !== pointerGame || s.n !== pointerTurn) tracking = false
-    if (held && !s.power) {
+    if (held && !s.power && (!online || !myTurn())) {
       held = false
       if (retreating()) movement()
     }
@@ -68,7 +68,7 @@
     }
     aimAtCursor(e)
     cmd('charge', e.shiftKey ? 'precision' : 'mouse')
-    held = !!s.power
+    held = online || !!s.power
     if (held) {
       point()
       canvas.setPointerCapture(e.pointerId)
@@ -82,7 +82,7 @@
     if (!held) return
     aimAtCursor(e)
     held = false
-    if (s.power) cmd('fire')
+    if (online || s.power) cmd('fire')
     if (retreating()) movement()
   }
   canvas.onpointercancel = () => { tracking = false; release() }

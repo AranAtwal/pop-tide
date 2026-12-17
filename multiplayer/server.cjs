@@ -1,0 +1,204 @@
+const http = require('node:http'),
+  fs = require('node:fs'),
+  path = require('node:path')
+const { randomBytes } = require('node:crypto')
+const { WebSocketServer } = require('ws')
+const Tide = require('../output/night-shift/arena')
+const rooms = new Map()
+const site = path.join(__dirname, '../_site')
+const files = new Set(fs.readdirSync(site, {recursive:true, withFileTypes:true})
+  .filter(f => f.isFile()).map(f => path.relative(site, path.join(f.parentPath,f.name)).split(path.sep).join('/')))
+const server = http.createServer((req, res) => {
+  const url = req.url.split('?')[0]
+  if (url === '/health') return res.writeHead(200).end('ok')
+  const name = url.slice(1) + (url.endsWith('/') ? 'index.html' : '')
+  if (!files.has(name)) return res.writeHead(404).end()
+  const type = {
+    html: 'text/html; charset=utf-8',
+    css: 'text/css',
+    js: 'text/javascript',
+    woff2: 'font/woff2',
+  }
+  res.writeHead(200, { 'Content-Type': type[path.extname(name).slice(1)], 'Cache-Control': 'no-cache' })
+  fs.createReadStream(path.join(site, name))
+    .on('error', () => res.destroy())
+    .pipe(res)
+})
+const ws = new WebSocketServer({ server, maxPayload: 1024, path: '/',
+  verifyClient({origin, req}) {
+    const local = /^127[.]0[.]0[.]1:\d+$/.test(req.headers.host)
+    const own = (local ? 'http://' : 'https://') + (process.env.RENDER_EXTERNAL_HOSTNAME || req.headers.host)
+    return ws.clients.size < 72 && (origin === own || origin === 'https://aranatwal.github.io')
+  },
+})
+const send = (client, data) => {
+  if (client?.readyState === 1) client.send(JSON.stringify(data))
+}
+function info(r) {
+  const list = r.members.map((m) => ({ name: m.name, online: !!m.client }))
+  r.members.forEach((m, i) =>
+    send(m.client, {
+      kind: 'info',
+      id: r.id,
+      seat: i,
+      secret: m.secret,
+      host: r.leader === m,
+      list,
+      round: r.round,
+      running: !!r.match,
+      opts: r.opts,
+    }),
+  )
+}
+function broadcast(r) {
+  const str = JSON.stringify({ kind: 'state', state: r.match.s, round: r.round })
+  for (const m of r.members)
+    if (m.client?.readyState === 1 && m.client.bufferedAmount < 65536) m.client.send(str)
+}
+function valid({ type, a, b }) {
+  switch (type) {
+    case 'tilt':
+    case 'move':
+      return [-1, 0, 1].includes(a)
+    case 'aim':
+      return (a === 1 || a === -1) && Number.isFinite(a) && Number.isFinite(b)
+    case 'place':
+      return Number.isFinite(a) && Number.isFinite(b)
+    case 'select':
+      return Number.isInteger(a) && a >= 0 && a < Tide.weapons.length
+    case 'jump':
+      return ['jump','flip','enter','backspace'].includes(a)
+    case 'charge':
+      return a === 'mouse' || a === 'precision'
+    case 'practice':
+      return typeof a === 'boolean'
+    default:
+      return ['pass', 'cancel', 'fire'].includes(type)
+  }
+}
+ws.on('connection', (client, req) => {
+  const loginTimer = setTimeout(() => { if (!m) client.terminate() }, 15000)
+  let windowStart = Date.now(), messages = 0
+  client.alive = true
+  client.on('pong', () => { client.alive = true })
+  client.on('error', () => client.terminate())
+  let r, m
+  const fail = (reason) => send(client, { kind: 'error', reason })
+  client.on('message', (raw) => {
+    if (Date.now() - windowStart >= 1000) { windowStart = Date.now(); messages = 0 }
+    if (++messages > 600) return client.close(1008)
+    let msg
+    try {
+      msg = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (!msg || typeof msg !== 'object') return
+    if (!m) {
+      if (msg.type !== 'join') return
+      if (msg.id) {
+        r = rooms.get(msg.id)
+        if (!r) return fail('Room expired. Create another room.')
+        m = r.members.find((p) => p.secret === msg.secret)
+        if (!m && (r.match || r.members.length >= 6)) return fail('Match started or room full.')
+      } else {
+        if (rooms.size >= 32) return fail('Please try later.')
+        const id = randomBytes(16).toString('hex')
+        r = {
+          id,
+          round: 0,
+          members: [],
+          opts: {
+            map: [0, 1, 2].includes(msg.map) ? msg.map : 0,
+            time: [20, 35, 60].includes(msg.time) ? msg.time : 35,
+          },
+        }
+        rooms.set(id, r)
+      }
+      if (!m) {
+        let name =
+          String(msg.name || '')
+            .replace(/[^a-zA-Z0-9 _-]/g, '')
+            .trim()
+            .slice(0, 10) || Tide.names[r.members.length]
+        if (r.members.some((p) => p.name === name))
+          name = name.slice(0, 7) + ' ' + (r.members.length + 1)
+        m = { name, secret: randomBytes(20).toString('hex') }
+        r.members.push(m)
+      }
+      if (m.client) m.client.close()
+      m.client = client
+      r.leader ??= m
+      r.expiry = 0
+      info(r)
+      if (r.match) broadcast(r)
+      return
+    }
+    if (m.client !== client) return
+    if (msg.type === 'restart' && Date.now() - (r.lastStart || 0) < 1500) return fail('Try again in a moment.')
+    if (msg.type === 'restart' && m === r.leader && r.members.length >= 2) {
+      if (r.members.some((p) => !p.client)) return fail('Waiting for disconnected players.')
+      r.opts = {
+        ...r.opts,
+        count: r.members.length,
+        humans: r.members.length,
+        names: r.members.map((p) => p.name),
+        seed: Math.floor(Math.random() * 100000),
+      }
+      r.lastStart = Date.now()
+      r.match = Tide.make(r.opts)
+      r.match.s.started = true
+      r.round++
+      info(r)
+      broadcast(r)
+      return
+    }
+    if (!r.match || r.members[r.match.s.turn] !== m || msg.round !== r.round ||
+        msg.turn !== r.match.s.n || !valid(msg)) return
+    if (msg.type === 'practice') r.match.s.practice = msg.a
+    else r.match.command(msg.type, msg.a, msg.b)
+  })
+  client.on('close', () => {
+    clearTimeout(loginTimer)
+    if (!m || m.client !== client) return
+    m.client = null
+    if (!r.match) r.members = r.members.filter((p) => p !== m)
+    else if (r.members[r.match.s.turn] === m) {
+      r.match.command('move', 0)
+      r.match.command('tilt', 0)
+      r.match.s.practice = false
+      r.match.command('cancel')
+    }
+    if (r.leader === m) r.leader = r.members.find((p) => p.client)
+    if (!r.members.length) rooms.delete(r.id)
+    if (!r.leader) r.expiry = Date.now() + 300000
+    info(r)
+  })
+})
+setInterval(() => {
+  for (const client of ws.clients) {
+    if (!client.alive) client.terminate()
+    else { client.alive = false; client.ping() }
+  }
+}, 30000).unref()
+let last = performance.now(),
+  acc = 0
+setInterval(() => {
+  const now = performance.now()
+  acc += Math.min(0.25, (now - last) / 1000)
+  last = now
+  const steps = Math.floor(acc / Tide.dt)
+  acc -= steps * Tide.dt
+  for (const [key, r] of rooms) {
+    if (r.expiry) {
+      if (Date.now() > r.expiry) rooms.delete(key)
+      continue
+    }
+    if (!r.match || r.match.s.over) continue
+    for (let i = 0; i < steps; i++) r.match.tick()
+    broadcast(r)
+  }
+}, 1000 / 30).unref()
+server.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1', () =>
+  console.log('Pop Tide listening on port ' + server.address().port),
+)

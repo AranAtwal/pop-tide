@@ -2,7 +2,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const game = 'output/night-shift'
-const dest = process.argv[2] || '_site'
+const dest = process.argv.slice(2).find(arg => !arg.startsWith('--')) || '_site'
 fs.mkdirSync(dest)
 
 function copy(file) {
@@ -20,9 +20,12 @@ for (const [, font] of fs.readFileSync('style.css', 'utf8').matchAll(/url\((asse
   copy(font)
 }
 
-// Match file:// play. A static site has no private-room WebSocket server.
-fs.writeFileSync(path.join(dest, game, 'index.html'),
-  html.replace('</title>', '</title>\n  <style>#room { display: none }</style>'))
+// The Node host serves rooms on its own origin. Pages can use a separate host.
+const endpoint = process.env.ROOM_SERVER || ''
+if (endpoint && !/^wss:\/\/[a-z0-9.-]+$/.test(endpoint)) throw Error('Invalid ROOM_SERVER')
+const config = endpoint ? '<meta name="room-server" content="' + endpoint + '">' :
+  process.argv.includes('--rooms') ? '' : '<style>#room { display: none }</style>'
+fs.writeFileSync(path.join(dest, game, 'index.html'), html.replace('</title>', '</title>' + config))
 fs.writeFileSync(path.join(dest, 'index.html'),
   '<!doctype html><meta charset="utf-8"><title>Pop Tide</title>' +
   '<meta http-equiv="refresh" content="0;url=./output/night-shift/">' +
