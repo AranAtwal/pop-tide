@@ -165,7 +165,8 @@
       <p><strong>Falls</strong> &nbsp; Losing ${Tide.turnEndingFallDamage} HP or more in one landing ends your turn or stops your retreat. Survive a smaller fall and you can keep going.</p>
       <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Tap for a short shot. Hold left click to cycle power up and down. Release to fire on either pass. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
       <p>Rockets follow the wind and explode on contact. Grenades bounce for three seconds. You can move for up to two seconds after firing.</p>
-      <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either. Crates refill grenades and Blink.</p>
+      <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either.</p>
+      <p><strong>Supplies</strong> &nbsp; Walk over a crate to collect it. Teal gives one grenade. Gold gives one use of the item shown. Anyone can collect either. Hover to see the contents. Winged resupplies restore up to 22 HP and add a grenade and a Blink.</p>
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>
       <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
       <p><strong>7 Air Strike</strong> &nbsp; Click to call five bombs over the marked strip. They hit the first thing below them.</p>

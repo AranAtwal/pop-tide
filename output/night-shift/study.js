@@ -118,11 +118,11 @@
     if(s.n!==capture.turn||capture.elapsed>11||s.phase==='end'){
       clip=capture;capture=null;return
     }
-    const {players,turn,phase,n,move,clock,stamina,tide,seed,map,shots,item,retreat,changes,wind,crate,result,lost,turnDamage}=s
+    const {players,turn,phase,n,move,clock,stamina,tide,seed,map,shots,item,retreat,changes,wind,crates,result,lost,turnDamage}=s
     capture.elapsed+=d
     capture.frames.push({t,at:capture.elapsed,d,events,state:{
-      players:players.map(p=>({...p})),n,turn,phase,move,clock,stamina,tide,seed,map,shots:shots.map(q=>({...q})),
-      item,retreat,secondShell:s.secondShell,changes:changes.slice(),wind,crate:crate&&{...crate},result,lost:lost.slice(),turnDamage
+      players:players.map(p=>({...p,ammo:p.ammo.slice()})),n,turn,phase,move,clock,stamina,tide,seed,map,shots:shots.map(q=>({...q})),
+      item,retreat,secondShell:s.secondShell,changes:changes.slice(),wind,crates:crates.map(c=>({...c})),result,lost:lost.slice(),turnDamage
     }})
     // A replay is already useful once the impact is visible. Keep recording
     // through the landing when the player lets the turn continue.
@@ -281,7 +281,7 @@
     if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
     if(['blink','grow','bonus'].includes(k)){
       burst(x,y,21,k==='grow'?['#99e34a','#74bb46']:[F,'#63efff',Y],68,45,170)
-      if(k==='bonus')shocks.push({x,y,age:0,life:.8,kind:k})
+      if(k==='bonus')shocks.push({x,y,age:0,life:1,kind:k,item:e.item,healed:v})
     }
   }
   function explosions(d){
@@ -294,8 +294,7 @@
         }
         if(age<.16){cross(x,y,'#ff8c27',R(14-age*76));cross(x,y,'#fff9c7',R(8-age*46))}
       }
-      else if(q.kind==='bonus')print('Resupply!',x,y-33-age*20,Y,1,1)
-      else q.draw()
+      else if(q.kind!=='bonus')q.draw()
       q.age+=d
     }
     shocks=shocks.filter(q=>q.age<q.life)
@@ -440,11 +439,24 @@
     rect(x-1,y-1,3,3,K);rect(x,y,1,1,'#ff6041')
     return [x,y,15,15]
   }
-  function tagSet(st,t,preview,{scale,left,top},sight){
+  function supplies(st,t,{scale,left,top}){
+    const boxes=[]
+    // The old room host may still be serving a single supply during rollout.
+    for(const c of st.crates??(st.crate?[st.crate]:[])){
+      const x=R(left+c.x*scale/2),y=R(top+c.y*scale/2)
+      const size=Math.max(.67,scale*.8)*(c.contested?1.14:1)
+      if(x < -23*size||x>800+23*size||y<0||y>450+26*size)continue
+      night.crateAt(c,x,y,size,reduced?0:t)
+      boxes.push({x,y,size,item:c.item})
+    }
+    return boxes
+  }
+  function tagSet(st,t,preview,{scale,left,top},sight,boxes){
     const busy=st.players.filter(p=>p.hp).map(p=>[
       left+p.x*.5*scale,top+(p.y*.5-11)*scale,28*scale,27*scale
     ])
     if(sight)busy.push(sight)
+    for(const {x,y,size} of boxes)busy.push([x,y-13*size,29*size,25*size])
     // Reserve space for both the damage number and its cause. At full-map
     // zoom the neighbouring player's name might otherwise sit underneath it.
     for(const q of hits){
@@ -493,6 +505,30 @@
           if(j>0)rect(marker-6+j,h+j,13-2*j,1,clear?safeGreen:j<4?'#fff397':'#ffa724')
         }
       }
+    }
+    // Use screen pixels for the description and receipt, even on Aurora.
+    function supplyLabel(item,x,y,pickup,healed=22){
+      const health=healed?'+'+healed+' HP  ':''
+      const text=item==null?health+'+1 Grenade  +1 Blink':'+1 '+items[item][0]
+      const w=night.measure(text,1)+14
+      if(x<0||x>800||y<0||y>450)return
+      x=clamp(x,w/2+2,798-w/2)
+      for(let j=0;j<10;j++){
+        const q=busy.find(([u,v,a,b])=>Math.abs(x-u)<(a+w)/2+2&&Math.abs(y-v)<(18+b)/2+2)
+        if(!q)break
+        y=q[1]-q[3]/2-12
+      }
+      y=Math.max(32,y)
+      busy.push([x,y,w,18])
+      plate(R(x-w/2),R(y-9),w,18)
+      print(text,x,y,pickup?safeGreen:Y,1,1)
+    }
+    if(!replay&&!drag&&!st.power&&st.phase==='aim'){
+      const box=boxes.find(b=>Math.abs(mouse.x/2-b.x)<=15*b.size&&Math.abs(mouse.y/2-b.y+13*b.size)<=13*b.size)
+      if(box)supplyLabel(box.item,box.x,box.y-26*box.size-13,false)
+    }
+    for(const q of shocks)if(q.kind==='bonus'){
+      supplyLabel(q.item,left+q.x*scale,top+q.y*scale-23-(reduced?0:q.age*18),true,q.healed)
     }
   }
   // A pose belongs to this view, never to the player in the simulation.
@@ -842,9 +878,9 @@
     const preview=dynamitePreview(st),charge=st.shots[0]
     if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
     else if(preview)dangerRing(preview,camera)
+    const boxes=supplies(st,t,camera)
     g.save();g.translate(left,top);g.scale(scale,scale)
     backdrop.save();backdrop.translate(left,top);backdrop.scale(scale,scale)
-    if(st.crate)night.crateAt(st.crate.x/2,st.crate.y/2-10,t)
     explosions(d)
     backdrop.restore()
     night.target(g)
@@ -897,7 +933,7 @@
       q.x=left+p.x*.5*scale
       q.y=Math.max(30,top+(p.y*.5-28)*scale-10-17*q.age-(stacked?35:0))
     }
-    tagSet(st,t,preview,camera,sight)
+    tagSet(st,t,preview,camera,sight,boxes)
     if(st.power)chargeMeter(st,camera,sight)
     if(st.item===DYNAMITE&&(preview||charge))dynamiteTimer(st,preview||charge,camera)
     for(const q of hits){

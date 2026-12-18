@@ -131,15 +131,51 @@
     rect(x-5,y-10,11,4,K);rect(x-4,y-9,9,2,'#ff5133')
     rect(x-1,y-14,2,7,'#ffdf94')
   }
-  function crateAt(x,y,t){
-    for(let d of [-1,1])for(let i=0;i<3;i++)
-      line(x+d*7,y-1+i*2,x+d*(18-2*i),y-5+i*3+sinWing(t),F,2)
-    rect(x-10,y-10,21,21,K);rect(x-9,y-9,19,18,'#c76331')
-    for(let j=0;j<4;j++)rect(x-8+j*5,y-8,3,16,'#ffad46')
-    rect(x-8,y-2,17,5,'#da3f42');rect(x-2,y-8,5,16,'#da3f42')
-    rect(x-4,y-1,9,3,F);rect(x-1,y-4,3,9,F)
+  // Build the cases once. The face uses the same silhouette as the tray.
+  function supplyCase(item){
+    const pack=night.make(32,28),mixed=item==null,rare=!mixed&&item!==1
+    const [lid,edge,side,face]=mixed?['#ff6660','#ffe3ac','#ab3241','#ffecd1']:
+      rare?['#ffac19','#fff99d','#c15623','#ffe783']:['#19dcc8','#baffeb','#177994','#9cfbe6']
+    night.target(pack)
+    rect(10,1,12,5,K);rect(12,2,8,2,edge)
+    rect(3,6,26,20,K);rect(5,24,6,3,K);rect(21,24,6,3,K)
+    rect(4,10,24,14,side);rect(5,10,22,12,lid)
+    rect(1,5,30,7,K);rect(3,4,26,7,K)
+    rect(3,6,26,4,lid);rect(4,5,24,2,edge)
+    for(const x of [5,24]){
+      rect(x,6,3,17,side);rect(x,7,2,14,lid)
+      rect(x,11,3,3,K);rect(x+1,11,1,2,F)
+      rect(x,22,3,1,edge)
+    }
+    rect(7,7,18,16,K);rect(9,6,14,18,K)
+    rect(8,8,16,14,face);rect(10,7,12,16,face)
+    if(mixed){
+      rect(10,13,12,4,'#e0403a');rect(14,9,4,12,'#e0403a')
+    }else{
+      const size=item===AIRSTRIKE?16:18
+      pack.drawImage(icons[item],16-size/2,15-size/2,size,size)
+    }
+    night.target(screen)
+    return pack.canvas
   }
-  function sinWing(t){return R(3*Math.sin(t*8))}
+  const cases=icons.map((_,i)=>supplyCase(i)),resupply=supplyCase(null)
+  function crateAt(c,x,y,size,t){
+    const layer=night.backdrop
+    layer.save()
+    layer.translate(x,y);layer.scale(size,size)
+    disc(0,0,14,2,'#21143180')
+    if(c.item==null){
+      for(const d of [-1,1])for(let i=0;i<3;i++)
+        line(d*12,-14+i*2,d*(22-2*i),-18+i*3+R(3*Math.sin(t*8)),F,2)
+    }
+    layer.drawImage(c.item==null?resupply:cases[c.item],-16,-26)
+    if(c.contested){
+      const flash=Math.sin(4*t+c.x)
+      cross(13,-23,F,2+R(flash))
+      cross(-16,-15,Y,2-R(flash))
+    }
+    layer.restore()
+  }
   Object.assign(night,{weapon,icons,crateAt,shades,bomber,bomb})
 })()
 

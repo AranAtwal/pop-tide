@@ -163,6 +163,76 @@ const Tide = (() => {
     up: [0, 398],
     flip: [-40, 454],
   }
+  // Work from the actual spawn shelves, independently of player order. Use a
+  // separate seed stream so supplies never change the wind or the bot rolls.
+  function startingCrates(players, heights, tide, seed, wide) {
+    const random = rng(seed ^ 0x5f294d31)
+    const seats = [...players].sort((a, b) => a.x - b.x)
+    const contested = []
+    const spacing = wide ? 108 : 64
+    const clear = (x, crates) => crates.every(c => Math.abs(x - c.x) >= spacing)
+    function shelf(x) {
+      const y = heights[x]
+      if (y > tide - 50 || x < 30 || x >= heights.length - 30) return Infinity
+      return Math.max(Math.abs(heights[x - 15] - y), Math.abs(heights[x + 15] - y))
+    }
+    // Stop at the first gap or step too high to walk. Allocate the narrowest
+    // ledges first so a neighbour with two routes doesn't take their only one.
+    const options = seats.map(p => {
+      const sites = []
+      for (const dir of [-1, 1]) {
+        for (let d = 1; d <= (wide ? 158 : 118); d++) {
+          const x = p.x + d * dir, y = heights[x]
+          if (y >= tide || Math.abs(y - heights[x - dir]) > gait.step) break
+          if (d < (wide ? 103 : 66) || seats.some(q => q !== p && Math.abs(x - q.x) < d + 6)) continue
+          const slope = shelf(x)
+          if (slope > 32) continue
+          const score = Math.abs(d - (wide ? 125 : 91)) + slope * 1.7 + random() * 5
+          sites.push({ x, y, score })
+        }
+      }
+      return sites.sort((a, b) => a.score - b.score)
+    })
+    function placeNearby() {
+      const nearby = []
+      const available = options.map(sites => sites.filter(c => clear(c.x, contested)))
+      for (const sites of available.sort((a, b) => a.length - b.length)) {
+        const spot = sites.find(c => clear(c.x, nearby))
+        if (!spot && contested.length) return null
+        if (spot) nearby.push({ x: spot.x, y: spot.y })
+      }
+      return nearby
+    }
+    // Prefer a dry, level midpoint between two different players. When that
+    // midpoint is open water, search both shores instead.
+    const gaps = []
+    for (let i = 1; i < seats.length; i++) {
+      const a = seats[i - 1].x, b = seats[i].x
+      let best
+      for (let x = a + spacing + 10; x <= b - spacing - 10; x += 3) {
+        const slope = shelf(x)
+        if (slope > 28) continue
+        const score = Math.abs(x - (a + b) / 2) + slope * 2 - Math.min(500, b - a) * .12 + random() * 6
+        if (!best || score < best.score) best = { x, y: heights[x], score }
+      }
+      if (best) gaps.push(best)
+    }
+    // Only reserve a prize if everyone can still reach their own supply.
+    let nearby = placeNearby()
+    for (const { x, y } of gaps.sort((a, b) => a.score - b.score)) {
+      contested.push({ x, y })
+      const layout = placeNearby()
+      if (layout) nearby = layout
+      else contested.pop()
+      if (contested.length >= Math.ceil(seats.length / 2)) break
+    }
+    const prizes = [DYNAMITE, AIRSTRIKE, 2]
+    for (const c of contested) {
+      c.contested = true
+      c.item = prizes.splice(Math.floor(random() * prizes.length), 1)[0]
+    }
+    return nearby.map(c => ({ ...c, item: 1 })).concat(contested)
+  }
   function make(opts = {}) {
     const { map = 0, seed = 32, count = 2, humans = 1, time = 35 } = opts
     const { width: W, height: H, sea } = dimensions(map)
@@ -246,7 +316,7 @@ const Tide = (() => {
       events: [],
       serial: 0,
       over: '',
-      crate: null,
+      crates: startingCrates(players, heights, sea, seed, map === AURORA),
     }
     const solid = (x, y) =>
       x >= 0 && y >= 0 && x < W && y < H && mask[Math.floor(y) * W + Math.floor(x)] === 1
@@ -543,7 +613,7 @@ const Tide = (() => {
         p.ground = false
         event('hurt', p.x, p.y - 58, hit, players.indexOf(p))
       }
-      if (s.crate && Math.hypot(s.crate.x - x, s.crate.y - y) < r) s.crate = null
+      s.crates = s.crates.filter(c => Math.hypot(c.x - x, c.y - y) >= r)
     }
     function drift(b) {
       b.age += dt
@@ -934,12 +1004,19 @@ const Tide = (() => {
           settle()
         }
       }
-      if (p.hp && s.crate && Math.hypot(p.x - s.crate.x, p.y - s.crate.y) < 41) {
-        s.crate = null
-        p.hp = Math.min(100, p.hp + 22)
-        p.ammo[1]++
-        p.ammo[2]++
-        event('bonus', p.x, p.y - 55)
+      for (let i = s.crates.length - 1; p.hp && i >= 0; i--) {
+        const c = s.crates[i]
+        const dx = p.x - c.x, dy = p.y - c.y
+        if (dx * dx + dy * dy >= 41 * 41) continue
+        s.crates.splice(i, 1)
+        const before = p.hp
+        if (c.item == null) {
+          // The existing timed resupply is still a combined package.
+          p.hp = Math.min(100, p.hp + 22)
+          p.ammo[1]++
+          p.ammo[2]++
+        } else p.ammo[c.item]++
+        event('bonus', p.x, p.y - 55, p.hp - before, players.indexOf(p), { item: c.item })
       }
     }
     function finishIfDecided() {
@@ -971,7 +1048,7 @@ const Tide = (() => {
       const level = nextTide()
       if (level < s.tide) {
         s.tide = level
-        if (s.crate?.y > s.tide) s.crate = null
+        s.crates = s.crates.filter(c => c.y <= s.tide)
         const previous = s.lost.length
         for (const p of players) if (p.hp && p.y > s.tide + 5) drown(p)
         s.tideLosses = s.lost.length - previous
@@ -1001,8 +1078,8 @@ const Tide = (() => {
       active().last = active().lastPower[0]
       s.grew = false
       s.wind = Math.round(rand() * 152 - 76)
-      if (s.n % 3 === 1 && !s.crate && s.tide > 160)
-        s.crate = { x: Math.floor(405 + rand() * (W - 810)), y: 110 }
+      if (s.n % 3 === 1 && !s.crates.some(c => c.item == null) && s.tide > 160)
+        s.crates.push({ x: Math.floor(405 + rand() * (W - 810)), y: 110 })
     }
     // Computer turns go through the same commands as a human turn. Only the
     // candidate throws below run in isolation; no real edits, pickups or sounds.
@@ -1050,7 +1127,7 @@ const Tide = (() => {
               Math.abs(near.y - y) < 45 && retreatPath({ x, y }, Math.sign(x - near.x), s.stamina - d)
             score += canPlant ? 80 - Math.abs(gap - 54) : -68
           }
-          if (s.crate && Math.abs(x - s.crate.x) < 24 && Math.abs(s.crate.y - y) < 220) score += 90
+          if (s.crates.some(c => Math.abs(x - c.x) < 24 && Math.abs(c.y - y) < 220)) score += 90
           if (score > best) {
             best = score
             goal = x
@@ -1065,13 +1142,13 @@ const Tide = (() => {
         spot
       const others = opponents()
       const xs = Array.from({ length: Math.ceil((W - 160) / 38) + 1 }, (_, i) => 80 + 38 * i)
-      if (s.crate) xs.unshift(s.crate.x)
+      for (const c of s.crates) xs.unshift(c.x)
       for (const x of xs) {
         const at = placement(x, 155, 2)
         if (!at || Math.abs(x - p.x) < 105 || at.y > s.tide - 60) continue
         if (!solid(x - 42, at.y + 48) || !solid(x + 42, at.y + 48)) continue
         const clearance = Math.min(...others.map((q) => Math.abs(q.x - x)))
-        const pickup = s.crate?.x === x && Math.abs(s.crate.y - at.y) < 180
+        const pickup = s.crates.some(c => c.x === x && Math.abs(c.y - at.y) < 180)
         const score = Math.min(clearance, 340) * 0.35 - at.y + (pickup ? 140 : 0)
         if (score > best) {
           spot = { x, y: 155 }
@@ -1273,9 +1350,10 @@ const Tide = (() => {
       if (s.phase === 'end') return
       for (const p of players) move(p)
       collidePlayers()
-      if (s.crate) {
-        if (!solid(s.crate.x, s.crate.y)) s.crate.y += 2
-        if (s.crate.y > s.tide) s.crate = null
+      for (let i = s.crates.length - 1; i >= 0; i--) {
+        const c = s.crates[i]
+        if (!solid(c.x, c.y)) c.y += solid(c.x, c.y + 1) ? 1 : 2
+        if (c.y > s.tide) s.crates.splice(i, 1)
       }
       if (s.phase === 'aim') {
         if (s.tilt) {
