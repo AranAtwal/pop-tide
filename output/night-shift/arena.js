@@ -761,7 +761,11 @@ const Tide = (() => {
           pushBody(a, -impulse * nx, -impulse * ny)
           pushBody(b, impulse * nx, impulse * ny)
           contacts.add(key)
-          event('bump', a.x + dx / 2, bodyY(a) + dy / 2, closing, fromA > fromB ? j : i)
+          // Keep the camera on the receiver. Both poses need the contact
+          // direction from this tick, before the next room snapshot.
+          const toB = fromA > fromB
+          event('bump', a.x + dx / 2, bodyY(a) + dy / 2, closing, toB ? j : i,
+            { other: toB ? i : j, nx: toB ? nx : -nx, ny: toB ? ny : -ny })
         }
       }
     }
@@ -781,7 +785,9 @@ const Tide = (() => {
         if (vy < -impact.stop) {
           p.vx = limitImpact(along + slope * away)
           p.vy = vy
-          event('rebound', p.x, p.y, inward)
+          const unit = 1 / Math.sqrt(scale)
+          event('rebound', p.x, p.y, inward, players.indexOf(p),
+            { surface: 'floor', nx: slope * unit, ny: -unit })
           return
         }
       }
@@ -840,7 +846,8 @@ const Tide = (() => {
           if (p.ground) p.y -= up
         } else {
           if (p.knocked && Math.abs(p.vx) > 60) {
-            event('rebound', p.x, bodyY(p), Math.abs(p.vx))
+            event('rebound', p.x, bodyY(p), Math.abs(p.vx), players.indexOf(p),
+              { surface: 'wall', nx: -Math.sign(p.vx), ny: 0 })
             p.vx *= -impact.wall
           } else p.vx = 0
           p.stride = 0
@@ -864,7 +871,8 @@ const Tide = (() => {
       while (foot <= bottom && !solid(p.x, foot)) foot++
       if (p.vy < 0 && hitsCeiling(p, dest)) {
         if (p.knocked && p.vy < -90) {
-          event('rebound', p.x, p.y - 32, -p.vy)
+          event('rebound', p.x, p.y - 32, -p.vy, players.indexOf(p),
+            { surface: 'ceiling', nx: 0, ny: 1 })
           p.vy *= -impact.floor
         } else p.vy = 0
       } else if (p.vy >= 0 && foot <= bottom) {

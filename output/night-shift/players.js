@@ -313,7 +313,7 @@
       dot(-1,-7.19,1.83,1.74,hot)
     }
   }
-  function expression(aim,panic,blink,charge,dx,dy,lit,wince){
+  function expression(aim,panic,blink,charge,dx,dy,lit,wince,startle){
     for(const j of [1,0]){
       const x=j?6.84:-.64
       if(wince){
@@ -323,13 +323,21 @@
         line(j?'M3.9 -3.68Q6 -1.4 9.6 -3.82':'M-4 -3.82Q-.22 -1.14 2.54 -3.79',1.42)
         continue
       }
+      if(startle){
+        // The eyes spring apart a beat after the rest of the face.
+        c.save()
+        c.translate(x+(j?1.9:-1.5)*startle,-2.9-1.6*startle)
+        c.scale(1+.24*startle,1+.23*startle)
+        c.translate(-x,2.9)
+      }
       const wide=panic ? .55:0
       dot(x,-2.9,(j?4.13:4.86)+wide,5.12+wide,'#e9d8e6',K,1.08,.05)
       dot(x+.02,-3.35,(j?3.56:4.28)+wide,4.15+wide,F)
-      const px=x+dx,py=-2.8+dy
-      dot(px,py,panic?1.12:1.74,panic?1.5:2.49,K,null,1,.11)
+      const px=x+dx*(1-startle)+(j?-.8:.8)*startle,py=-2.8+dy*(1-startle)
+      dot(px,py,panic?1.12-.28*startle:1.74,panic?1.5-.52*startle:2.49,K,null,1,.11)
       dot(px-.61,py-.91,panic ? .4:.68,panic ? .43:.75,shine)
       if(!aim||panic)line(j?'M4 -8.1Q6 -10.79 9.86 -8.71':'M-4.5 -8.42Q-2.02 -10.1 .03 -8.77',.87)
+      if(startle)c.restore()
     }
     if(aim&&!panic&&!blink&&!wince){
       flat('M-6.63 -8.29Q-5.47 -9.88 -3.79 -9.23L3.74 -5.88Q7 -8.13 11.22 -8.99Q10.54 -7.59 8.85 -6.52L3.85 -3.59L-3.4 -7.18Z',K)
@@ -338,8 +346,8 @@
       shape('M-1.25 5.09Q-.96 2.1 2.14 2.77L5.83 2.59Q8 2.73 7 5.5Q3.73 4.59 -.55 5.92Z',F,K,.94)
       line('M.36 4.23L6.1 3.92M2.72 3L2.89 5',.51)
     }else if(panic){
-      dot(3.41,4.62,2.45,2.12,K)
-      dot(3.49,5.51,1.49,.68,'#ff726a')
+      dot(3.41,4.62,2.45+startle,2.12+.76*startle,K)
+      dot(3.49,5.51+.6*startle,1.49+.5*startle,.68,'#ff726a')
     }else if(charge>.7){
       shape('M-.64 5.8Q-.56 3.09 2.7 3.61Q6.21 2.35 6.93 5.41L5.5 6Q2.23 5.41 -.64 5.8Z',F,K,.83)
       line('M.19 4.76L6.3 4.31M3.1 3.85V5.48',.43)
@@ -421,20 +429,73 @@
       c.restore()
     }
   }
+  // Keep the mark on the surface as the actor bounces away.
+  night.impactMark=function({x,y,nx,ny,age,weight,surface,heavy}){
+    const f=age/(.095+.14*weight)
+    if(f>=1||weight<.18)return
+    c.save()
+    c.translate(x,y);c.rotate(Math.atan2(nx,-ny))
+    const size=.45+.65*weight
+    for(const side of [-1,1]){
+      c.save()
+      c.scale(side,1);c.translate(7+10*f,0)
+      c.scale(size*(1-f*f),size*(1-f))
+      if(surface==='body')c.rotate(-.17)
+      c.globalAlpha=1-f*f
+      shape('M-4 0L7 -11L6 -5L19 -9L12 -2L22 0L7 2Z',gold,'#ae3832',.9)
+      flat('M-3 0L5 -7L4 -3L15 -7L9 -1L16 0Z',shine)
+      c.restore()
+      if(heavy){
+        c.save();c.translate(side*(18+9*f),-6-12*f)
+        c.rotate(side*(.21+2*f))
+        const r=(1-f*f)*sin(PI*Math.sqrt(f))
+        c.scale(r,r)
+        shape('M0 -5L1.5 -1.6L5 -1L2 1.2L3.1 5L0 2.8L-3.4 4.7L-2 1L-5 -1.7L-1.6 -1.7Z',
+          '#ffed72','#8c372e',.8)
+        c.restore()
+      }
+    }
+    c.restore()
+  }
+  night.scuff=function({x,y,side,speed,snow,age}){
+    const f=age/.24,size=(.4+.7*speed)*(1-f*f)
+    const rim=snow?'#4884bd':'#90503a',light=snow?'#f5ffff':'#ffedb3'
+    c.save()
+    c.translate(x,y);c.scale(side,1);c.translate(4+9*speed*f,-1-4*f)
+    c.scale(size,size);c.globalAlpha=1-f*f
+    shape('M-6 1L2 -1Q1 -4 5 -3Q8 -9 11 -4Q16 -4 13 0L5 1Z',snow?'#9adffc':'#efac58',rim,.75)
+    flat('M-5 0L4 -1Q3 -3 6 -2Q8 -7 10 -3Q13 -4 12 -2L7 -1Z',light)
+    dot(12+7*f,-6-f*7,1.5,.91,light,rim,.6,.52)
+    if(speed>.5)line('M-1 -3L6 -7M3 2L15 1',.97,light)
+    c.restore()
+  }
+  // Apply squash in contact space, before the actor's tumble rotation.
+  function compress({nx,ny,surface},amount){
+    const angle=Math.atan2(ny,nx)
+    // The wall probe is at the horizontal centre. Keep the compressed
+    // silhouette on the visible side of the wall, and feet on the floor.
+    const anchor=surface==='wall'?6:surface==='body'?-5:-9
+    c.rotate(angle)
+    c.translate(anchor*Math.max(0,amount),0)
+    c.scale(1-amount,1+.59*amount)
+    c.rotate(-angle)
+  }
   night.actor=function(p,i,t,state){
     const {active,walking,running,alarm,hurt,pose,recoil,land,reduced,look,phase,charge,item}=state
+    const contact=pose?.contact,crush=pose?.squash||0
     const colors=palettes[i]
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
     const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
     const touching=land&&p.ground&&!p.prep
-    const wince=touching&&land.fall&&land.age<.17
-    const landed=touching&&!reduced?landingPose(land):0
-    const panic=alarm||hurt||(!p.ground&&p.vy>320)||(touching&&land.fall&&land.age<.32&&!reduced)
+    const wince=contact ? contact.age<.045+.06*contact.weight : touching&&land.fall&&land.age<.17
+    const startle=contact?.heavy&&!wince&&contact.age<.354 ?
+      sin(PI*clamp((contact.age-.104)/.25,0,1))**2 : 0
+    const landed=touching&&!contact&&!reduced?landingPose(land):0
+    const panic=alarm||hurt||!!contact||(!p.ground&&p.vy>320)||(touching&&land.fall&&land.age<.32&&!reduced)
     const rolling=pose&&!p.ground&&Math.abs(pose.spin)>3
     const skidding=pose&&p.ground&&p.knocked
     const kick=rolling?2.5*sin(2*pose.angle):0
-    const impact=pose?Math.max(landed,pose.squash):0
     const stride=p.distance/14
     const swing=walking?cos(stride*PI):0
     const bounce=pose?0:walking?(running?2.3:1.5)*Math.abs(sin(stride*PI)):.36*sin(t*4+i)
@@ -446,10 +507,11 @@
     c.translate(p.x/2,p.y/2-10)
     if(p.ground)dot(0,10,9.6,1.42,'#20152eba')
     c.save()
+    if(crush)compress(contact,crush)
     if(pose){
       // Compress along the ground even when landing upside down.
-      c.translate(0,impact*2)
-      c.scale(1+impact*.16,1-impact*.23)
+      c.translate(0,landed*2)
+      c.scale(1+landed*.16,1-landed*.23)
       c.rotate(pose.angle)
     }else if(p.flip)c.rotate(-p.flip*2*PI*clamp((p.vy+Tide.jumps.flip[1])/750,0,1))
     else if(!p.ground&&p.jumpKind==='forward')c.rotate(.23*p.dir)
@@ -472,6 +534,7 @@
     else if(walking){reach=9+swing*(running?4:3);height=running?1:2;wave=swing*2}
     else if(panic&&!wince){reach=11;height=-5;wave=2.2*sin(t*26)}
     else if(!p.ground){reach=11;height=-1;wave=2}
+    if(startle){reach+=(14-reach)*startle;height-=(7+height)*startle}
     if(!armed){
       joint(6,2,reach,height+wave,3.2,K)
       joint(6,2,reach,height+wave,1.4,colors[1])
@@ -479,9 +542,9 @@
     }
 
     const sway=.082*sin(t*5+i)-charge*.27-lean*.13-(rolling?pose.spin*dir*.032:0)
-    head(i,colors,sway,(pose?impact:landed)*6,.12*sin(t*7)+lean*.09+charge*.16+.5*landed)
-    const blink=impact>.52||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
-    expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2],wince)
+    head(i,colors,sway,landed*6+crush*12,.12*sin(t*7)+lean*.09+charge*.16+.5*landed+crush)
+    const blink=(pose&&landed>.52)||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
+    expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2],wince,startle)
 
     const x=armed?-7-2*brace:2-reach,y=height-wave
     joint(-6,2,x,y,3.4,K)

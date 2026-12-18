@@ -137,13 +137,30 @@ night.voice = (() => {
       hit('triangle',267,87,.23,.105,.018)
     }
   }
+  const pitches=[435,505,355,618,406,565]
   function call(i,up,delay=0){
-    const pitch=[435,505,355,618,406,565][i]
+    const pitch=pitches[i]
     for(let j=0;j<2;j++){
       const f=pitch*(j?1.33:1),l=j?.21:.105
       note('triangle',f,f*(up?1.55:.59),l,.105,delay+.091*j)
       note('sine',2*f,f*(up?3.22:1.1),l,.043,delay+.091*j)
     }
+  }
+  let lastGrunt=-1
+  function smack({k,player,weight,hurt}){
+    const body=k==='bump',level=.16+.84*weight
+    hit('sine',body?282:184,86-34*weight,.103+.105*weight,.31*level)
+    hit('noise',body?4800:2660,470,body?.073:.129,.37*level)
+    if(body)hit('triangle',460,135,.12,.12*level,.009)
+    else hit('low',1320,220,.23,.32*level,.012)
+    // One short, pitched grunt on release. Leave space for the damage
+    // call on long falls and for the next smack in a pile-up.
+    if(weight<.48||hurt||!pitches[player]||sound.currentTime-lastGrunt<.19)return
+    lastGrunt=sound.currentTime
+    const pitch=pitches[player]*(.66+.25*weight),duration=.078+.088*weight
+    note('triangle',pitch*.63,pitch,.046,.105*level,.043)
+    note('triangle',pitch,pitch*.45,duration,.16*level,.067)
+    note('sine',pitch*2.1,pitch*.89,duration,.079*level,.068)
   }
   function event(e,state){
     if(!boot())return
@@ -180,12 +197,11 @@ night.voice = (() => {
     }else if(k==='splash'){
       note('noise',1800,220,.53,.51)
       for(let j=0;j<5;j++)note('sine',250+21*j,630+31*j,.18,.11,.08+j*.08)
-    }else if(k==='bump'){
-      const level=Math.min(1,v/170)
-      note('sine',285,78,.105,.21*level);note('triangle',610,265,.075,.085*level,.015)
-    }else if(k==='rebound'){
-      const level=Math.min(1,v/420)
-      note('noise',820,220,.09,.09*level);note('sine',186,69,.11,.12*level)
+    }else if(k==='bump'||k==='rebound'){
+      smack(e)
+    }else if(k==='skid'){
+      hit('noise',e.snow?4200:1550,e.snow?950:360,.194,.13*v,0,.021)
+      if(!e.snow)note('noise',2800,910,.076,.088*v,.056)
     }else if(k==='land'){
       // A light shoe tap gives way to a lower thump and a short crunch.
       note('noise',1480-760*v,210,.05+.09*v,.045+.12*v)
@@ -281,7 +297,7 @@ night.voice = (() => {
   function hush(){
     stopFlight()
     if(bus)bus.disconnect()
-    bus=noise=reflections=null;previous=-1
+    bus=noise=reflections=null;previous=lastGrunt=-1
   }
   return {event,sense,call,hush}
 })()

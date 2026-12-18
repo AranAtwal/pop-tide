@@ -206,13 +206,38 @@
         color:cols[j%cols.length],size:1+R(Math.random()*2)})
     }
   }
-  function react(e,st){
+  function contact(e,st,events){
+    const body=e.k==='bump',surface=body?'body':e.surface
+    // Compare each contact to a hard hit of its own kind. A wall stops
+    // horizontal motion, which has a much lower speed limit than a fall.
+    const weight=clamp(surface==='floor'?(e.v-150)/340:
+      e.v/(body?250:surface==='wall'?215:370),.08,1)
+    const hurt=events.some(q=>q.k==='hurt'&&q.player===e.player)
+    voice.event({...e,weight,hurt},st)
+    // Older room servers can send a bump without a contact normal.
+    if(reduced||!surface||e.nx==null||e.ny==null)return
+    function reactBody(i,sign){
+      if(!st.players[i]?.hp)return
+      const rec=grounded[i]??={step:0}
+      if(rec.contact?.age<.065&&rec.contact.weight>weight)return
+      rec.contact={surface,weight,heavy:weight>.76,age:0,nx:e.nx*sign,ny:e.ny*sign,
+        x:e.x/2,y:e.y/2,mark:sign===1}
+    }
+    reactBody(e.player,1)
+    if(body)reactBody(e.other,-1)
+  }
+  function react(e,st,events){
     const {k,v,player}=e,x=e.x/2,y=e.y/2
+    if(k==='bump'||k==='rebound'){
+      if(k==='bump'&&followFlight)focus={x:e.x,y:e.y}
+      contact(e,st,events)
+      return
+    }
     if(k==='land'||e.fall){
       // The server records touchdown once, even if it falls between snapshots.
-      // A damaging fall uses the hurt event so it can't play a second footfall.
+      // A simultaneous wall hit or floor rebound already provides the thud.
       const weight=e.fall?1:.16+.68*clamp((v-275)/260,0,1)**1.4
-      voice.event({k:'land',v:weight},st)
+      if(!events.some(q=>q.k==='rebound'&&q.player===player))voice.event({k:'land',v:weight},st)
       const rec=grounded[player]??={step:0}
       rec.land={x,y:e.fall?y+20:y,weight,age:0,fall:e.fall,snow:st.map===Tide.AURORA}
       if(k==='land')return
@@ -253,16 +278,6 @@
       if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
-    if(k==='bump'){
-      if(!reduced){
-        for(let i=0;i<7;i++){
-          const a=i*PI*2/7-.5, speed=83+Math.min(65,v*.3)
-          sparks.push({x,y,vx:cos(a)*speed,vy:sin(a)*speed,gravity:0,life:.115,color:i%2?F:Y})
-        }
-      }
-      if(followFlight)focus={x:e.x,y:e.y}
-    }
-    if(k==='rebound'&&!reduced)burst(x,y,7,['#ffdb86','#b35832','#fee8cd'],48,35,230)
     if(['blink','grow','bonus'].includes(k)){
       burst(x,y,21,k==='grow'?['#99e34a','#74bb46']:[F,'#63efff',Y],68,45,170)
       if(k==='bonus')shocks.push({x,y,age:0,life:.8,kind:k})
@@ -481,14 +496,23 @@
   }
   // A pose belongs to this view, never to the player in the simulation.
   // Live play, room snapshots and replays all supply the same velocities.
+  function impactPose(pose,contact){
+    if(!contact)return pose
+    const {age,weight}=contact
+    const f=clamp(age/(.15+.15*weight),0,1)
+    const force=.08+.32*weight+.16*clamp((weight-.76)/.2,0,1)
+    const pulse=f<.16 ? .88+.12*sin(PI*f/.32) : f<.52 ?
+      .5+.5*cos(PI*(f-.16)/.36) : -.29*sin(PI*(f-.52)/.48)**2
+    // A planted player can take a hit without starting a tumble.
+    return {angle:0,spin:0,...pose,contact,squash:force*pulse}
+  }
   function tumble(p,pose,d,damage){
     if(!p.knocked&&!pose&&!damage)return null
     if(!pose){
       const side=Math.sign(p.vx)||-p.dir
       const force=clamp(Math.max(Math.hypot(p.vx,p.vy)/280,damage/52),0,1)
-      pose={angle:side*force*.32,spin:side*(1+10*force),squash:0,vx:p.vx,vy:p.vy}
+      pose={angle:side*force*.32,spin:side*(1+10*force),vx:p.vx,vy:p.vy}
     }
-    pose.squash=Math.max(0,pose.squash-d*9)
     if(p.ground){
       // Keep the boots ahead of a skid, then take the short way back upright.
       const lean=-Math.sign(p.vx)*(.39+Math.min(.55,Math.abs(p.vx)/260))
@@ -500,7 +524,6 @@
     }else{
       // A rebound can reverse velocity without a single grounded frame.
       if(pose.vy-p.vy>90||Math.abs(pose.vx-p.vx)>85){
-        pose.squash=1
         pose.spin=(Math.sign(p.vx)||Math.sign(pose.spin))*
           Math.min(8,2.5+Math.hypot(p.vx,p.vy)/40)
       }
@@ -513,8 +536,12 @@
     return pose
   }
   function players(st,t,d){
+    // One flash per collision, behind both actors.
+    for(const [i,rec] of grounded.entries()){
+      if(rec?.contact?.mark&&st.players[i].hp)night.impactMark(rec.contact)
+    }
     st.players.forEach((p,i)=>{
-      if(!p.hp)return
+      if(!p.hp){grounded[i]=null;return}
       const active=i===st.turn,walking=active&&p.walking
       const rec=grounded[i]??={step:0}
       const foot=Math.floor(p.distance/14)
@@ -527,12 +554,18 @@
       if(clear&&!rec.clear)voice.event({k:'clear'},st)
       rec.clear=clear
       rec.step=foot
-      if(p.knocked&&p.ground&&!reduced){
-        if(rec.skid==null||Math.abs(p.x-rec.skid)>=10){
+      if(p.knocked&&p.ground&&Math.abs(p.vx)>24){
+        if(rec.skid==null||Math.abs(p.x-rec.skid)>=16){
           rec.skid=p.x
-          burst(p.x/2-5*Math.sign(p.vx),p.y/2-1,3,['#fbdd97','#a55436'],24,14,170)
+          const speed=Math.min(1,Math.abs(p.vx)/190),snow=st.map===Tide.AURORA
+          voice.event({k:'skid',v:speed,snow},st)
+          if(!reduced)(rec.scuffs??=[]).push({x:p.x/2,y:p.y/2,side:-Math.sign(p.vx),speed,snow,age:0})
         }
       }else rec.skid=null
+      if(rec.scuffs?.length){
+        for(const scuff of rec.scuffs){night.scuff(scuff);scuff.age+=d}
+        while(rec.scuffs[0]?.age>=.24)rec.scuffs.shift()
+      }
       rec.ground=p.ground
       const q=st.shots.reduce((best,b)=>!best||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(best.x-p.x,best.y-p.y)?b:best,null)
       const alarm=q&&Math.hypot(q.x-p.x,q.y-p.y+20)<153&&q.age>.27
@@ -542,8 +575,15 @@
       const hurt=p.knocked||!!hit
       const inControl=walking||p.prep||(!p.knocked&&(!p.ground||(active&&st.phase==='aim')))
       rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
-      night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:rec.pose,recoil:active&&!rec.pose?kick:0,land:rec.land,reduced,look,
+      if(inControl)rec.contact=null
+      night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:impactPose(rec.pose,rec.contact),
+        recoil:active&&!rec.pose?kick:0,land:rec.land,reduced,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
+      if(rec.contact){
+        rec.contact.age+=d
+        const duration=rec.contact.heavy ? .36 : .16+.18*rec.contact.weight
+        if(rec.contact.age>duration)rec.contact=null
+      }
       if(rec.land){
         rec.land.age+=d
         if(rec.land.age>.5)rec.land=null
@@ -774,7 +814,7 @@
   function draw(st,ms,d,events){
     const t=ms/1000
     if(st.n!==lastTurn){lastTurn=st.n;alarmAt=t-2}
-    for(const e of events)react(e,st)
+    for(const e of events)react(e,st,events)
     patch(st)
     voice.sense(st)
     const dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
