@@ -34,7 +34,7 @@ async function checkRing(pages, side, planted=false) {
       // The preview and planted charge share a centre until the host moves.
       const [x,y,color]=window.ringDots[0]
       if (planted && color!=='#ff7959') return false
-      return x===Math.round((at.x+Tide.damageRange(Tide.DYNAMITE))/2) && y===Math.round(at.y/2)
+      return x===Math.round((at.x+Tide.damageRange(Tide.DYNAMITE))*zoom/2) && y===Math.round(at.y*zoom/2)
     },{side,planted},{timeout:3500})
     return page.evaluate(()=>window.ringDots)
   }))
@@ -60,16 +60,35 @@ async function test() {
     await a.click('#menu')
     await a.click('#room')
     await a.fill('#name','Host')
-    // Use the continuous starting shelf so the host has room to escape.
-    await a.selectOption('#map','0')
+    // Both starting shelves have room for the host to escape.
+    const map = process.env.TEST_AURORA ? '3' : '0'
+    await a.selectOption('#map',map)
     await a.click('#join')
     const invite = await a.inputValue('#invite')
     assert.match(invite,/room=[0-9a-f]{32}$/)
     await b.goto(invite)
     await b.fill('#name','Guest')
     await b.click('#join')
+    // Each player's volume follows them from the lobby into the game.
+    await a.waitForFunction(() => roster.length === 2)
+    await b.waitForFunction(() => seat === 1)
+    await a.focus('#panel #volume')
+    await a.keyboard.press('ArrowLeft')
+    await b.click('#panel #audio')
     await a.click('#begin')
-    for (const p of [a,b]) await p.waitForFunction(() => ready && round === 1)
+    for (const p of [a,b]) {
+      await p.waitForFunction(() => ready && round === 1)
+      assert.deepEqual(await p.evaluate(()=>[s.map,game.width,game.height,zoom]),
+        map==='3' ? [3,3200,1800,.5] : [0,1600,900,1])
+    }
+    assert.equal(await a.inputValue('nav #volume'),'99')
+    assert.equal(await b.inputValue('nav #volume'),'0')
+    await b.click('#audio')
+    assert.equal(await b.inputValue('#volume'),'100')
+    await a.click('#audio')
+    await a.click('#audio')
+    assert.equal(await a.inputValue('#volume'),'99')
+    console.log('Independent lobby volume and mute restoration passed')
     console.log('Lobby and match started')
     assert.equal(await b.evaluate(() => myTurn()),false)
     for (const key of ['7','6','1']) {
@@ -100,7 +119,7 @@ async function test() {
     await a.waitForFunction(()=>myTurn())
     const foot = await a.evaluate(()=>{
       const box=canvas.getBoundingClientRect()
-      return [box.x+who().x/W*box.width,box.y+(who().y+50)/H*box.height]
+      return [box.x+who().x/game.width*box.width,box.y+(who().y+50)/game.height*box.height]
     })
     await a.mouse.click(...foot)
     for (const page of [a,b]) {

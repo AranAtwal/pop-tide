@@ -142,7 +142,7 @@
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>
       <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
       <p><strong>7 Air Strike</strong> &nbsp; Click to call five bombs over the marked strip. They hit the first thing below them.</p>
-      <p class="mini">Right click toggles the tray. Scroll to zoom, right-drag to pan, F resets. Hold E to speed up bots. P passes. Press R to preview the selected weapon before your first shot, or replay the last shot.</p>`)
+      <p class="mini">Each turn starts with the whole map in view. Scroll over a target to zoom, right-drag to pan and press F for the full map. Right click toggles the tray. Hold E to speed up bots. P passes. Press R to preview the selected weapon on the opening island, or replay the last shot.</p>`)
   }
   $('help').onclick = help
 })()

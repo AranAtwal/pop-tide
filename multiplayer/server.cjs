@@ -111,7 +111,7 @@ ws.on('connection', (client, req) => {
           round: 0,
           members: [],
           opts: {
-            map: [0, 1, 2].includes(msg.map) ? msg.map : 0,
+            map: Number.isInteger(msg.map) && Tide.maps[msg.map] ? msg.map : 0,
             time: [20, 35, 60].includes(msg.time) ? msg.time : 35,
           },
         }

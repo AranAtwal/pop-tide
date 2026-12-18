@@ -8,7 +8,12 @@ const Tide = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
   const names = ['Pip', 'Mochi', 'Clover', 'Peach', 'Boba', 'Fizz']
   const colors = ['#ff786c', '#ffd454', '#63e7a8', '#ffa2cf', '#b8a2ff', '#63daf9']
-  const maps = ['Breezy Bay', 'Skipper Isles', 'Hollow Hills']
+  const AURORA = 3
+  const maps = ['Breezy Bay', 'Skipper Isles', 'Hollow Hills', 'Aurora Reach']
+  // The viewport stays at 1600 × 900. Each match owns its world dimensions.
+  const dimensions = map => map === AURORA
+    ? { width: 3200, height: 1800, sea: 1546 }
+    : { width: W, height: H, sea }
   const openingMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6
   const items = [
@@ -42,7 +47,37 @@ const Tide = (() => {
     }))
   }
   const rng = (seed) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  function auroraGround(seed) {
+    const {width,height}=dimensions(AURORA)
+    const mask=new Uint8Array(width*height), heights=[]
+    const random=rng(seed), phase=random()*Math.PI*2, drift=random()*Math.PI*2
+    // Two high outer lookouts, a pair of long ridges and three jumpable inlets.
+    // Each pair of points describes a smooth shelf, measured in world pixels.
+    const coast=[[0,1800],[66,1110],[158,883],[312,736],[420,788],[530,985],
+      [633,1000],[747,1006],[889,855],[1025,816],[1114,889],[1240,1070],
+      [1358,1050],[1455,1170],[1540,1168],[1600,1168]]
+    for(let x=0;x<width;x++){
+      const u=Math.min(x,width-x)
+      const inlet=(u>633&&u<747)||u>1540
+      if(u<40||inlet){heights[x]=height;continue}
+      let i=1
+      while(u>coast[i][0])i++
+      const [a,low]=coast[i-1], [b,high]=coast[i]
+      const slope=(1-Math.cos(Math.PI*(u-a)/(b-a)))/2
+      const noise=33*Math.sin(x/109+phase)+16*Math.sin(x/48+drift)+5*Math.cos(x/17+phase)
+      const y=heights[x]=Math.round(low+(high-low)*slope+noise)
+      // Carve ice caves under the high ground. The lower ledges flood first.
+      const cave=Math.min(((u-317)/172)**2,((u-1008)/204)**2,((u-1394)/108)**2)
+      const centre= (u>1230?1380:1235)+34*Math.sin(x/84+drift)
+      const radius=(u>1230?79:138)*Math.sqrt(Math.max(0,1-cave))
+      const ceiling=Math.max(y+55,Math.round(centre-radius))
+      const floor=Math.round(centre+radius)
+      for(let j=y;j<height;j++)if(j<ceiling||j>=floor)mask[j*width+x]=1
+    }
+    return {mask,heights}
+  }
   function ground(map, seed) {
+    if (map === AURORA) return auroraGround(seed)
     const r = rng(seed),
       a = r() * 4,
       b = r() * 6
@@ -75,10 +110,11 @@ const Tide = (() => {
     }
     return { mask, heights }
   }
-  function edit(mask, { x, y, rx, ry, fill }) {
-    for (let j = Math.max(0, Math.ceil(y - ry)); j <= Math.min(H - 1, Math.floor(y + ry)); j++) {
+  function edit(mask, { x, y, rx, ry, fill }, width = W) {
+    const height = mask.length / width
+    for (let j = Math.max(0, Math.ceil(y - ry)); j <= Math.min(height - 1, Math.floor(y + ry)); j++) {
       const w = rx * Math.sqrt(Math.max(0, 1 - ((j - y) / ry) ** 2))
-      mask.fill(+fill, j * W + clamp(Math.ceil(x - w), 0, W), j * W + clamp(Math.floor(x + w) + 1, 0, W))
+      mask.fill(+fill, j * width + clamp(Math.ceil(x - w), 0, width), j * width + clamp(Math.floor(x + w) + 1, 0, width))
     }
   }
   // Positioning and retreat share the same ground speed.
@@ -95,13 +131,16 @@ const Tide = (() => {
   }
   function make(opts = {}) {
     const { map = 0, seed = 32, count = 2, humans = 1, time = 35 } = opts
+    const { width: W, height: H, sea } = dimensions(map)
     const { mask, heights } = ground(map, seed),
       rand = rng(seed + 880),
       botRandom = rng(seed + 7149)
     // Keep the closest spawn away from the channel. Vary which seat gets the
     // outer shelf instead of always putting the last two players by the water.
-    const pairSlots = count <= 4 ? [222, 574] : map === 1 ? [198, 495, 649] : [195, 402, 612]
-    const spots = count === 2 ? [232, 1368] : pairSlots.flatMap((x) => [x, W - x])
+    const pairSlots = map === AURORA ? [308, 944, 1330] :
+      count <= 4 ? [222, 574] : map === 1 ? [198, 495, 649] : [195, 402, 612]
+    const duelX = map === AURORA ? 890 : 232
+    const spots = count === 2 ? [duelX, W - duelX] : pairSlots.flatMap((x) => [x, W - x])
     if (count > 2) {
       const order = rng(seed * 437 + map * 979 + 65)
       for (let i = spots.length - 1; i > 0; i--) {
@@ -176,7 +215,7 @@ const Tide = (() => {
       x >= 0 && y >= 0 && x < W && y < H && mask[Math.floor(y) * W + Math.floor(x)] === 1
     function change(x, y, rx, ry, fill = false) {
       const m = { x, y, rx, ry, fill }
-      edit(mask, m)
+      edit(mask, m, W)
       s.changes.push(m)
     }
     function event(k, x, y, v = 0, player) {
@@ -578,7 +617,8 @@ const Tide = (() => {
       if (contact === 'out') return 'out'
       if (b.item === SHOTGUN && b.y < 0) return 'out'
       const fuse = weapons[b.item].fuse
-      if (!fuse) return contact || b.age >= 5 ? 'impact' : null
+      // Time waiting for the plane to cross a wide map isn't time in flight.
+      if (!fuse) return contact || b.age - (b.release || 0) >= 5 ? 'impact' : null
       if (b.age + 1e-9 >= fuse) return 'impact'
       if (contact) bounce(b, contact, trial)
       return null
@@ -886,7 +926,7 @@ const Tide = (() => {
       s.grew = false
       s.wind = Math.round(rand() * 152 - 76)
       if (s.n % 3 === 1 && !s.crate && s.tide > 160)
-        s.crate = { x: Math.floor(405 + rand() * 790), y: 110 }
+        s.crate = { x: Math.floor(405 + rand() * (W - 810)), y: 110 }
     }
     // Computer turns go through the same commands as a human turn. Only the
     // candidate throws below run in isolation; no real edits, pickups or sounds.
@@ -948,7 +988,7 @@ const Tide = (() => {
       let best = -Infinity,
         spot
       const others = opponents()
-      const xs = Array.from({ length: 39 }, (_, i) => 80 + 38 * i)
+      const xs = Array.from({ length: Math.ceil((W - 160) / 38) + 1 }, (_, i) => 80 + 38 * i)
       if (s.crate) xs.unshift(s.crate.x)
       for (const x of xs) {
         const at = placement(x, 155, 2)
@@ -1213,6 +1253,7 @@ const Tide = (() => {
     }
     return {
       s,
+      width: W, height: H, sea,
       mask,
       heights,
       solid,
@@ -1228,6 +1269,6 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, openingMatch, gait, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp }
+  return { make, openingMatch, gait, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

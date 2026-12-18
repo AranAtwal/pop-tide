@@ -12,7 +12,12 @@ const night = (() => {
   }
   const screen=make(), bg=make(), soil=make(), front=make(), sea=make(800,380)
   const R=Math.round, {sin,cos,PI}=Math
-  let g=screen, random=rng(1)
+  let g=screen, random=rng(1), polar
+  function resize(g,w,h){
+    if(g.canvas.width===w&&g.canvas.height===h)return
+    g.canvas.width=w;g.canvas.height=h
+    g.imageSmoothingEnabled=false
+  }
   const target=a=>g=a, pick=a=>a[Math.floor(random()*a.length)]
   function rect(x,y,w,h,color){
     g.fillStyle=color;g.fillRect(R(x),R(y),R(w),R(h))
@@ -39,7 +44,7 @@ const night = (() => {
   function gradient(y,end,...colors){
     const grad=g.createLinearGradient(0,y,0,end)
     colors.forEach((a,i)=>grad.addColorStop(i/(colors.length-1),a))
-    rect(0,y,800,end-y,grad)
+    rect(0,y,g.canvas.width,end-y,grad)
   }
   function cloud(x,y,size,side) {
     const p=side?['#f79e96','#ce7399','#8c5591','#5d4786']:['#ffce9b','#ffad95','#ed8795','#c87198']
@@ -128,9 +133,74 @@ const night = (() => {
     }
     target(screen)
   }
+  function northernSky(){
+    const sky=make()
+    target(sky)
+    random=rng(148)
+    gradient(0,310,'#101033','#272458','#484383','#ac6598','#fcab96')
+    for(let i=0;i<610;i++){
+      const x=random()*800,y=random()*205
+      if(i%50)rect(x,y,1,1,pick(['#fffde7','#ffb6e3aa','#8cc8fd88']))
+      else cross(x,y,'#fffde7',1)
+    }
+    // Curtains of narrow, translucent light over the fjord.
+    for(let band=0;band<2;band++){
+      const beam=g.createLinearGradient(0,-108,0,0)
+      const col=band?'#60ffd8':'#8198ff'
+      beam.addColorStop(0,col+'00');beam.addColorStop(.62,col+'59')
+      beam.addColorStop(.95,col+'ae');beam.addColorStop(1,col+'00')
+      for(let x=0;x<800;x++){
+        const y=R(86+band*12+41*sin(x/110+.4+band)+10*cos(x/26+band)+8*sin(x/17))
+        g.save();g.translate(x,y)
+        g.globalAlpha=(.45+random()*.4)*(.66+.34*cos(x/142+band*2))
+        rect(0,-108,1,110,beam);g.restore()
+      }
+    }
+    const glow=g.createRadialGradient(568,105,22,568,105,94)
+    glow.addColorStop(0,'#efcbff66');glow.addColorStop(1,'#ffe4ff00')
+    rect(460,0,210,202,glow)
+    disc(568,105,32,32,'#d2c9ff99');disc(568,105,29,29,'#fff1da')
+    for(let i=0;i<19;i++){
+      const a=random()*6.28,r=random()*22
+      disc(568+cos(a)*r,105+sin(a)*r,random()*4,random()*2,'#f5c7db8a')
+    }
+    for(let i=0;i<46;i++)rect(random()*800-18,113+random()*97,16+random()*91,1+random()*2,'#fbd8ff36')
+    for(let j=0;j<2;j++){
+      for(let x=-60;x<880;x+=54+random()*60){
+        const y=R(135+j*50+random()*65),w=48+random()*82
+        const dark=j?'#423f77':'#7061a2',light=j?'#66619c':'#9785bd'
+        poly([x-w,315,x,y,x+w,310],dark)
+        poly([x-w,315,x,y,x-13,y+43,x-6,y+54],light)
+        poly([x-w*.3,y+(315-y)*.3,x,y,x+w*.19,y+(310-y)*.19,
+          x+3,y+14,x-8,y+22,x-5,y+14],j?'#9992c9':'#c6aed6')
+      }
+    }
+    for(let j=0;j<2;j++)for(let x=0;x<800;x++){
+      const y=R(270+j*24+sin(x/51+j)*12+sin(x/22)*5)
+      const col=j?'#232859':'#343968'
+      rect(x,y,1,330-y,col)
+      if(random()<.47){
+        const h=random()*18+3
+        for(let k=1;k<=4;k++)rect(x-k+1,y-h+k*h/5,k*2-1,h/4,col)
+      }
+    }
+    gradient(314,450,'#795e97','#3c3b77','#192952')
+    for(let i=0;i<600;i++)rect(random()*800,314+random()*118,random()*25,1,'#eca9ef39')
+    target(screen)
+    return sky.canvas
+  }
   // Windborne motes and a pair of little salvage balloons above the horizon.
   function weather(t,wind){
     target(screen)
+    if(polar){
+      g.drawImage(polar,0,0)
+      for(let i=0;i<86;i++){
+        const x=(i*137+t*wind*.18+5*sin(t+i)+1e6)%820-10
+        const y=(i*61+t*(5+i%7))%450
+        rect(x,y,i%7?1:2,1,'#e8ffffad')
+      }
+      return
+    }
     g.drawImage(bg.canvas,0,0)
     for(let i=0;i<54;i++){
       const x=(i*113+Math.sign(wind)*t*(2+Math.abs(wind)*.11)*(1+i%5)+1e6)%810-5
@@ -159,16 +229,17 @@ const night = (() => {
       line(a,b,a-3,b+h,'#432653');line(a,b,a+3,b+h,'#432653')
     }
   }
-  function waves(t,y){
-    g.drawImage(sea.canvas,0,R(y))
-    for(let x=0;x<800;x+=2){
+  function waves(t,y,width=800){
+    for(let x=0;x<width;x+=800)g.drawImage(sea.canvas,x,R(y))
+    rect(0,y+380,width,600,'#191c53')
+    for(let x=0;x<width;x+=2){
       const depth=R(1.3*sin(x*.14+t*3)+.76*cos(x*.49-t*5))
       rect(x,y+depth,2,5,'#06aac7')
       rect(x,y+depth,2,2,depth<0?'#e1ffff':'#81faf3')
       if(depth<0)rect(x,y+depth+3,2,1,'#4cefe9')
     }
-    for(let i=0;i<56;i++){
-      const x=(i*117+t*(3+i%3))%820-20
+    for(let i=0;i<56*width/800;i++){
+      const x=(i*117+t*(3+i%3))%(width+20)-20
       rect(x,y+6+(i*47)%39+sin(t*4+i),3+4*sin(i+t)+4,1,i%4?'#95fbfd55':'#a9ffffaa')
       if(Math.sin(t*3+i)>.93)cross(x,y+6+i%7,'#cfffff')
     }
@@ -219,14 +290,52 @@ const night = (() => {
       }
     }
   }
+  function glacier(){
+    target(soil)
+    const {width,height}=g.canvas
+    gradient(0,height,'#5fe8f6','#3999d8','#325da5','#26285d','#13112e')
+    // Tall glassy facets breaking up into smaller, darker shards at depth.
+    for(let row=0;row<10;row++){
+      let x=-60
+      while(x<width){
+        const y=250+row*57+17*sin(x/73)+random()*26
+        const w=18+random()*49,h=35+random()*103
+        const tip=x+w*(random()-.22)
+        poly([x,y,x+w,y-11,tip,y+h],pick(['#80faff49','#856be63d','#18174670','#2b297363']))
+        poly([x,y,tip,y+h,x+w*.34,y+7],pick(['#9dfbff42','#1b155153','#8a97fe42']))
+        if(random()<.43)line(x,y,tip,y+h,'#81d7fc55')
+        x+=w*.87
+      }
+    }
+    gradient(390,height,'#36186600','#25226b3b','#171840c9')
+    for(let j=0;j<5300;j++){
+      const a=random()*width,b=320+random()*(height-320)
+      rect(a,b,1+random()**5*7,1+random()**5*3,pick(['#83ffff48','#26266355','#09144242']))
+      if(j%101===0)cross(a,b,'#aafaffc0',2)
+    }
+  }
   function ground(game){
+    const {width:W,height:H,sea}=Tide.dimensions(game.s.map)
+    const ice=game.s.map===Tide.AURORA
+    polar=ice?(polar||northernSky()):null
+    resize(terrain,W,H);resize(soil,W/2,H/2);resize(front,W/2,H/2)
     random=rng(game.s.seed+48)
-    rocks()
+    if(ice)glacier()
+    else rocks()
     const {heights,mask}=game
-    for(let x=0;x<800;x++){
+    for(let x=0;x<W/2;x++){
       const y=heights[x*2]/2
       const r=2*sin(x*.43)+sin(x*.12)*2+random()*3
       const h=R(7+r*.76)
+      if(ice){
+        rect(x,y,1,h+26+random()*15,'#43bef931')
+        rect(x,y,1,h+11+4*sin(x*.63),'#162460')
+        rect(x,y,1,h+7+3*sin(x*.63),'#1a80bd')
+        rect(x,y,1,h+4,'#4edff8')
+        rect(x,y,1,h,'#b6f9ff')
+        rect(x,y,1,h*.55,'#fffaed')
+        continue
+      }
       rect(x,y,1,h+13+random()*6,'#ff8d273d')
       rect(x,y,1,h+7,'#441d2f')
       rect(x,y,1,h+5,'#3c4229')
@@ -259,14 +368,25 @@ const night = (() => {
         fg.fillStyle=edge>180?'#251327':'#30163083'
         fg.fillRect(x,y,2,2)
       }else if(y>heights[x]+8&&!mask[i-4*W]) {
-        fg.fillStyle='#c25d36';fg.fillRect(x,y,2,2)
+        fg.fillStyle=ice?'#67deff':'#c25d36';fg.fillRect(x,y,2,2)
       }
     }
-    target(front);g.clearRect(0,0,800,450)
-    for(let x=1;x<799;x++){
+    target(front);g.clearRect(0,0,W/2,H/2)
+    for(let x=1;x<W/2-1;x++){
       const y=R(heights[2*x]*.5)
-      if(y>392)continue
+      if(y>sea/2+5)continue
       const z=random()
+      if(ice){
+        if(z<.28)rect(x-1,y-1,3,2,'#fffaed')
+        if(z>.976){
+          for(let j=-1;j<=1;j++){
+            const v=y-5-random()*9
+            poly([x-3,y,x+6*j,v,x+3,y],'#5be6ff')
+            line(x,y,x+6*j,v,'#d3ffff')
+          }
+        }
+        continue
+      }
       if(z<.74)line(x,y,x+R(random()*2),y-1-random()*3,pick(['#86bf19','#c6ed36','#e6fe63']))
       if(z>.95){
         for(let i=0;i<4;i++)line(x,y,x-4+random()*8,y-3-random()*6,pick(['#87c231','#4c8822','#c4e934']))
@@ -275,9 +395,16 @@ const night = (() => {
         rect(x+2,y-9,1,1,'#ff882a')
       }
     }
-    for(let x of [46,143,351,462,705,754]){
+    for(let x of ice?[105,280,525,737,909,1145,1314,1501]:[46,143,351,462,705,754]){
       const y=R(heights[2*x]*.5)
-      if(y>370||game.s.players.some(p=>Math.abs(p.x*.5-x)<30))continue
+      if(y>sea/2-16||game.s.players.some(p=>Math.abs(p.x*.5-x)<30))continue
+      if(ice){
+        rect(x-1,y-27,4,27,'#221934');rect(x,y-25,1,23,'#fffcdd')
+        poly([x+2,y-25,x+22,y-20,x+2,y-13],'#551f48')
+        poly([x+2,y-25,x+18,y-20,x+2,y-16],'#ff6240')
+        rect(x+2,y-25,3,9,'#ffbd46');cross(x,y-27,'#ffdd65')
+        continue
+      }
       for(let j of [0,1,2]){
         const u=x+j*9,v=R(heights[2*u]*.5),h=6+random()*7
         if(Math.abs(v-y)>11)break
@@ -291,6 +418,7 @@ const night = (() => {
   const terrain=make(1600,900)
   function patch({x,y,rx,ry,fill}){
     // Repaint only the touched pixels. Craters leave a singed rim.
+    const {width:W,height:H}=terrain.canvas
     const lo=Math.max(0,Math.floor(x-rx)-10),top=Math.max(0,Math.floor(y-ry)-10)
     const w=Math.min(W-lo,Math.ceil(2*rx)+22),h=Math.min(H-top,Math.ceil(2*ry)+22)
     if(w<=0||h<=0)return
@@ -313,5 +441,5 @@ const night = (() => {
     }
   }
   skies()
-  return {screen,terrain,front,ground,patch,weather,waves,make,target,rect,disc,line,cross,poly,black,sun,cream}
+  return {screen,terrain,front,ground,patch,weather,waves,make,resize,target,rect,disc,line,cross,poly,black,sun,cream}
 })()

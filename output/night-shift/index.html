@@ -7,12 +7,17 @@
     <canvas width="1600" height="900" aria-label="Pop Tide battlefield"></canvas>
     <nav>
       <button id="review" title="Watch the last launch (R)" hidden>Replay  [R]</button>
-      <button id="audio" title="Toggle sounds" aria-label="Toggle sounds">
-        <svg viewBox="0 0 24 24">
-          <path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor" />
-          <path d="M16 8q4 4 0 8M19 5q7 7 0 14" />
-        </svg>
-      </button>
+      <div id="mixer" role="group" aria-label="Sound controls">
+        <button id="audio" title="Mute sounds" aria-label="Mute sounds" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l5-5v16l-5-5H3z" fill="currentColor" />
+            <path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14" />
+            <path class="silent" d="m16 9 6 6m0-6-6 6" />
+          </svg>
+        </button>
+        <input type="range" id="volume" aria-label="Master volume" aria-valuetext="100%" min="0" max="100" value="100" />
+        <span id="level" aria-hidden="true">100%</span>
+      </div>
       <button id="fullscreen" aria-label="Fullscreen" title="Fullscreen">
         <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></svg>
       </button>

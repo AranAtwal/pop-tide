@@ -55,7 +55,6 @@
     $('tray').textContent=fold?'+':'−';tip=''
   }
   $('tray').onclick=stash
-  $('audio').addEventListener('click',()=>{if(muted)voice.hush()})
   let click
   canvas.addEventListener('pointerdown',e=>{click=e.button===2?coords(e):null})
   window.addEventListener('pointerup',e=>{
@@ -67,6 +66,7 @@
   })
   window.addEventListener('keydown',e=>{
     if(panel.open||e.ctrlKey||e.altKey||e.metaKey)return
+    if(e.target.closest?.('#mixer')&&/^(Arrow\w+|PageUp|PageDown|Home|End|Space|Enter|Tab)$/.test(e.code))return
     if(e.code==='KeyI'||e.code==='KeyR'||replay){
       e.preventDefault();e.stopImmediatePropagation()
       if(e.repeat)return
@@ -77,7 +77,7 @@
   },true)
   for(const ev of ['pointermove','pointerdown','pointerup','wheel','keyup','click'])
     window.addEventListener(ev,e=>{
-      if(replay&&!e.target.closest('#review,#audio,#fullscreen')){e.preventDefault();e.stopImmediatePropagation()}
+      if(replay&&!e.target.closest('#review,#mixer,#fullscreen')){e.preventDefault();e.stopImmediatePropagation()}
     },{capture:true,passive:false})
   function resetVisuals(){
     sparks=[];hits=[];shocks=[];grounded=[];flyover=null;smoke=[];pullback=0;kick=0;rattle=0;step=0
@@ -87,6 +87,7 @@
   const island=[night.terrain,night.front]
   function copyIsland(from,to){
     to.forEach((g,i)=>{
+      night.resize(g,from[i].canvas.width,from[i].canvas.height)
       g.save()
       g.globalCompositeOperation='copy'
       g.drawImage(from[i].canvas,0,0)
@@ -95,7 +96,7 @@
   }
   function rebuild(st){
     resetVisuals()
-    night.ground({s:st,...Tide.ground(st.map,st.seed)})
+    night.ground(st.changes.length?{s:st,...Tide.ground(st.map,st.seed)}:game)
     copyIsland(island,clean)
   }
   function patch(st){
@@ -133,7 +134,7 @@
     }
     release();audioStart()
     replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},example:clip.example,grounded}
-    zoom=1;cx=800;cy=450
+    zoom=fitZoom();cx=game.width/2;cy=game.height/2
     $('review').textContent='Exit  [R]'
     main.classList.add('reviewing')
     copyIsland(island,live)
@@ -176,15 +177,15 @@
         const hit=f.events.find(e=>e.k==='hurt'||e.k==='bump')
         if(hit)replay.follow=hit.player
         const victim=st.players[replay.follow]
-        const goal=b?.item===AIRSTRIKE?{x:b.x,y:475}:b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:victim||st.changes.at(-1)||p
+        const goal=b?.item===AIRSTRIKE?{x:b.x,y:Math.max(game.height/4,b.y)}:b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:victim||st.changes.at(-1)||p
         const amount=1-Math.exp(-f.d*6)
         const targetZoom=st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
         zoom+=(targetZoom-zoom)*amount
         cx+=(goal.x-cx)*amount;cy+=(goal.y-45-cy)*amount
         // A replay follows the shell into the sky, above the terrain texture.
         if(b?.item<2){
-          cx=clamp(cx,800/zoom,W-800/zoom)
-          cy=Math.min(cy,H-450/zoom)
+          cx=clamp(cx,800/zoom,game.width-800/zoom)
+          cy=Math.min(cy,game.height-450/zoom)
         }else clampCamera()
       }
       patch(f.state)
@@ -304,8 +305,9 @@
     const b=st.shots[0]
     return b?.item===DYNAMITE&&!Tide.inBlast(st.players[st.turn],b)
   }
-  function dangerRing(x,y,color='#ffc355b8'){
-    const r=Tide.damageRange(DYNAMITE)/2
+  function dangerRing(at,{scale,left,top},color='#ffc355b8'){
+    const x=left+at.x*scale/2,y=top+at.y*scale/2
+    const r=Tide.damageRange(DYNAMITE)*scale/2
     for(let i=0;i<72;i++){
       const a=i*PI/36
       const u=x+r*cos(a),v=y+r*sin(a)
@@ -313,14 +315,16 @@
       rect(u,v,2,2,color)
     }
   }
-  function timerOffset(st,x,y){
+  function timerOffset(st,x,y,{scale=1,left=0,top=0}={}){
     // Keep the digits off nearby faces, especially when planting at someone's feet.
     const offsets=[[0,-23],[-20,-23],[20,-23],[-19,-8],[19,-8]]
     return offsets.find(([u,v])=>x+u>10&&x+u<790&&st.players.every(p=>
-      !p.hp||Math.abs(x+u-p.x/2)>22||Math.abs(y+v-(p.y/2-11))>19))||offsets[0]
+      !p.hp||Math.abs(x+u-left-p.x*scale/2)>22||Math.abs(y+v-top-(p.y/2-11)*scale)>19))||offsets[0]
   }
-  function dynamiteTimer(st,x,y,left){
-    const [dx,dy]=timerOffset(st,x,y)
+  function dynamiteTimer(st,at,camera){
+    const x=camera.left+at.x*camera.scale/2,y=camera.top+at.y*camera.scale/2
+    const left=Tide.weapons[DYNAMITE].fuse-(at.age||0)
+    const [dx,dy]=timerOffset(st,x,y,camera)
     if(dx)line(x+Math.sign(dx)*7,y-12,x+dx*.73,y+dy,'#ffeb9a')
     print((Math.ceil(left*10-1e-8)/10).toFixed(1),x+dx,y+dy,left<=1?'#ff6459':Y,1,1)
   }
@@ -362,9 +366,7 @@
         cross(x,y,K,7);cross(x,y,Y,5)
       }else if(s.item===DYNAMITE){
         const u=pos.x/2,v=pos.y/2
-        dangerRing(u,v)
         g.globalAlpha=.75;weapon(DYNAMITE,u,v-7,.82);g.globalAlpha=1
-        dynamiteTimer(s,u,v,Tide.weapons[DYNAMITE].fuse)
       }
       else if(s.item===2)weapon(2,pos.x/2,pos.y/2-11)
       else{
@@ -388,32 +390,39 @@
         }else if(j>4&&j%5===0){disc(b.x/2,b.y/2,2,2,K);disc(b.x/2,b.y/2,1,1,j>39?Y:F)}
       }
     }
-    const a=p.angle*PI/180,dx=cos(a)*p.dir,dy=-sin(a),x=p.x/2,y=p.y/2-10
-    const u=x+dx*63,v=y+dy*63
-    for(let j=0;j<4;j++){
-      const b=j*PI/2
-      for(let k=0;k<2;k++){
-        const r=k?9:11
-        line(u+sin(b)*(k?5:4)-1,v+cos(b)*(k?5:4)-1,u+sin(b)*r-1,v+cos(b)*r-1,k?(s.power?'#ff7558':Y):K,k?2:3)
-      }
-    }
-    disc(u,v,2,2,K);rect(u-1,v-1,2,2,'#ff6041')
+    const a=p.angle*PI/180,x=p.x/2,y=p.y/2-10
     if(s.power){
-      const left=clamp(x-36,2,725)
-      const top=y+16
+      const size=1/Math.min(1,zoom)
+      g.save();g.scale(size,size)
+      const left=clamp(x/size-36,2,game.width/2/size-75)
+      const top=y/size+16
       rect(left,top,73,8,K)
       for(let j=0;j<17;j++)rect(left+3+4*j,top+2,3,4,j/17<s.power?j>13?'#ff4939':j>9?Y:'#84eb5d':'#5c4a5f')
       if(p.last)rect(left+2+68*p.last,top,1,8,F)
+      g.restore()
     }
+    return {x:x+cos(a)*p.dir*63,y:y-sin(a)*63}
   }
-  function tagSet(st,t,preview,{scale=1,left=0,top=0}={}){
+  // Draw on the screen pixel grid so zooming never magnifies the crosshair.
+  function reticle(at,{scale,left,top},charging){
+    const x=R(left+at.x*scale),y=R(top+at.y*scale)
+    const color=charging?'#ff7558':Y
+    for(const d of [-5,5]){
+      rect(x+d-2,y-1,5,3,K);rect(x+d-1,y,3,1,color)
+      rect(x-1,y+d-2,3,5,K);rect(x,y+d-1,1,3,color)
+    }
+    rect(x-1,y-1,3,3,K);rect(x,y,1,1,'#ff6041')
+    return [x,y,15,15]
+  }
+  function tagSet(st,t,preview,{scale,left,top},sight){
     const busy=st.players.filter(p=>p.hp).map(p=>[
       left+p.x*.5*scale,top+(p.y*.5-11)*scale,28*scale,27*scale
     ])
+    if(sight)busy.push(sight)
     if(st.item===DYNAMITE){
       const at=preview||st.shots[0]
       if(at){
-        const x=left+at.x*scale/2,y=top+at.y*scale/2,[dx,dy]=timerOffset(st,x,y)
+        const x=left+at.x*scale/2,y=top+at.y*scale/2,[dx,dy]=timerOffset(st,x,y,{scale,left,top})
         busy.push([x+dx,y+dy,22,14],[x,y-8,16,17])
       }
     }
@@ -428,7 +437,9 @@
       const width=night.measure(label)
       const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(st.item<2||st.item===SHOTGUN)
         ? -(width/2+13)*p.dir:0
-      const x=clamp(R(left+p.x*.5*scale+offset),width/2+2,798-width/2)
+      const centre=R(left+p.x*.5*scale)
+      if(centre<0||centre>800)continue
+      const x=clamp(centre+R(offset),width/2+2,798-width/2)
       let y=R(top+(p.y*.5-(active&&st.item===1?36:27))*scale)-8
       if(hits.some(q=>q.id===i&&q.age<1.05))continue
       if(st.item!==DYNAMITE&&st.shots.some(b=>Math.abs(left+b.x*.5*scale-x)<width/2+12&&Math.abs(top+b.y*.5*scale-y)<(b.item===1?37:23)))continue
@@ -442,7 +453,7 @@
       if(active||escaping){
         const clear=escaping&&outsideCharge(st)
         const h=y-16+R(2*sin(t*5))
-        const marker=offset?R(p.x/2):x
+        const marker=centre
         for(let j=0;j<7;j++){
           rect(marker-7+j,h+j,15-2*j,2,K)
           if(j>0)rect(marker-6+j,h+j,13-2*j,1,clear?safeGreen:j<4?'#fff397':'#ffa724')
@@ -558,7 +569,38 @@
     rect(267,418,266*st.retreat/duration,4,color)
     print(hint,400,431,F,1)
   }
+  function mapGuide(st){
+    if(game.width===W||st.phase!=='aim'||st.power||replay)return
+    if(zoom===fitZoom()){
+      print('Scroll to zoom  /  Right-drag to pan  /  F full map',790,38,'#9df9ff',1,0,1)
+      return
+    }
+    // Locator only. Keep the aiming area clear when looking into this corner.
+    if(mouse.x>1290&&mouse.y<270)return
+    const x=656,y=36,w=128,h=72,k=w/game.width
+    const u=R(x+(cx-W/2/zoom)*k),v=R(y+(cy-H/2/zoom)*k)
+    const rw=R(W*k/zoom),rh=R(H*k/zoom)
+    if(st.players.some(p=>{
+      const screenX=400+(p.x-cx)*zoom/2,screenY=225+(p.y-cy)*zoom/2
+      return p.hp&&screenX>623&&screenX<822&&screenY>25&&screenY<152
+    }))return
+    plate(x-5,y-5,w+10,h+24)
+    rect(x,y,w,h,'#141333')
+    g.drawImage(night.terrain.canvas,x,y,w,h)
+    rect(x,y+st.tide*k,w,h-st.tide*k,'#1975a5')
+    rect(u,v,rw,rh,'#eeffff26')
+    rect(u,v,rw,1,F);rect(u,v+rh-1,rw,1,F);rect(u,v,1,rh,F);rect(u+rw-1,v,1,rh,F)
+    st.players.forEach((p,i)=>{
+      if(!p.hp)return
+      const a=x+p.x*k,b=y+p.y*k-1
+      disc(a,b,3,3,K);disc(a,b,2,2,shades[i][0])
+      if(i===st.turn)rect(a-2,b-6,5,2,Y)
+    })
+    print(R(zoom*100)+'%',x,y+h+9,'#9df9ff',1,0,0)
+    print('F full map',x+w,y+h+9,F,1,0,1)
+  }
   function ui(st,t){
+    mapGuide(st)
     const p=st.players[st.turn],aiming=st.phase==='aim',color=shades[st.turn][0]
     main.classList.toggle('fired',!aiming||p.bot)
     const meter=aiming?st.power:p.last
@@ -591,7 +633,7 @@
     }
     updateTray(st)
     const rise=game.nextTide()<st.tide
-    if(rise||st.tide<Tide.sea)print(rise?'TIDE RISING':'HIGH TIDE',400,28,Y,1,1)
+    if(rise||st.tide<game.sea)print(rise?'TIDE RISING':'HIGH TIDE',400,28,Y,1,1)
     if(escaping)return escapeHud(st)
     if(aiming&&!p.bot) {
       const title=[
@@ -622,24 +664,28 @@
     const b=st.shots[0]
     const flying=b?.item<2
     const auto=!!replay||(!drag&&!manualView)
-    const wide=zoom===1&&auto&&(flying||pullback>0&&st.phase==='settle')
+    const fit=fitZoom()
+    const wide=zoom===fit&&auto&&(flying||pullback>0&&st.phase==='settle')
     if(wide){
       // Ease into a wider view on the way up. Keep the bottom of the map fixed
       // so a player can see where to walk during the retreat window.
       if(flying){
-        const gap=185-b.y
+        const gap=185/fit-b.y
         pullback=gap>135?gap:Math.max(0,gap+135)**2/540
       }else{
         pullback*=Math.exp(-d*10)
         if(pullback<.5)pullback=0
       }
-      const scale=H/(H+pullback)
-      return {scale,left:R(400*(1-scale)+dx),top:R(450*(1-scale)+dy)}
+      const scale=H/(game.height+pullback)
+      return {scale,left:R(400*(1-scale/fit)+dx),top:R(450*(1-scale/fit)+dy)}
     }
     pullback=0
-    const left=R(400+dx-cx*.5*zoom)
+    let left=R(400+dx-cx*.5*zoom)
     let top=R(225+dy-cy*.5*zoom)
-    if(flying&&auto)top=Math.max(top,R(65-b.y*.5*zoom))
+    if(flying&&auto){
+      left=R(clamp(left,35-b.x*.5*zoom,765-b.x*.5*zoom))
+      top=R(clamp(top,65-b.y*.5*zoom,377-b.y*.5*zoom))
+    }
     return {scale:zoom,left,top}
   }
   function skyShot(st,t,d,{scale,left,top}){
@@ -677,7 +723,6 @@
     }
     g.restore()
   }
-  const view=night.make()
   function draw(st,ms,d,events){
     const t=ms/1000
     if(st.n!==lastTurn){lastTurn=st.n;alarmAt=t-2}
@@ -685,24 +730,28 @@
     voice.sense(st)
     const dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
     const camera=flightView(st,d,dx,dy)
-    // Composite the physical world at integer resolution before any camera scaling.
+    // Keep the output surface fixed. Only visible terrain is sampled each frame.
     g.clearRect(0,0,800,450)
-    g.drawImage(night.terrain.canvas,0,0,800,450)
+    night.weather(t,st.wind)
+    const {scale,left,top}=camera
+    g.save();g.translate(left,top);g.scale(scale,scale)
+    g.drawImage(night.terrain.canvas,0,0,game.width/2,game.height/2)
     g.drawImage(night.front.canvas,0,0)
+    g.restore()
+    const preview=dynamitePreview(st),charge=st.shots[0]
+    if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
+    else if(preview)dangerRing(preview,camera)
+    g.save();g.translate(left,top);g.scale(scale,scale)
     if(st.crate)night.crateAt(st.crate.x/2,st.crate.y/2-10,t)
-    const charge=st.shots[0]
-    if(charge?.item===DYNAMITE)dangerRing(charge.x/2,charge.y/2,outsideCharge(st)?safeGreen:dangerRed)
     explosions(d)
     players(st,t,d)
-    const preview=dynamitePreview(st)
-    if(camera.scale>=1)tagSet(st,t,preview)
-    if(st.phase==='aim')aim(st.players[st.turn],t,st,preview)
+    const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview)
     particles(d)
     if(flyover!==null){
       const b=st.shots[0]
       flyover=b?.item===AIRSTRIKE?b.age:flyover+d
       const planeX=raid.start+flyover*raid.speed
-      if(planeX>W+108)flyover=null
+      if(planeX>game.width+108)flyover=null
       else night.bomber(planeX/2,raid.height/2-6,t)
     }
     for(const b of st.shots){
@@ -714,36 +763,32 @@
         line(owner.x/2,owner.y/2-10,x,y,'#ffe9adba')
         disc(x,y,3,2,Y);rect(x-1,y-1,3,3,F)
       }else if(b.item===DYNAMITE){
-        const left=Tide.weapons[DYNAMITE].fuse-b.age
         weapon(DYNAMITE,x,y-7,.88)
         cross(x+5,y-15,Math.floor(t*20)%2?F:Y,2+R(sin(t*38)))
         if(!reduced)burst(x+5,y-16,1,[Y],16,23,102)
-        dynamiteTimer(st,x,y,left)
       }
     }
-    if(camera.scale>=1)night.waves(t,st.tide*.5)
+    if(scale>=1)night.waves(t,st.tide*.5,game.width/2)
+    g.restore()
+    if(scale<1)night.waves(t,top+st.tide*.5*scale)
     if(!replay&&game.nextTide()<st.tide&&st.phase==='aim'){
+      const water=top+game.nextTide()*.5*scale
       for(let x=0;x<800;x+=11){
-        rect(x,game.nextTide()/2,7,2,'#163457')
-        rect(x,game.nextTide()/2,7,1,F)
+        rect(x,water,7,2,'#163457')
+        rect(x,water,7,1,F)
       }
     }
+    const sight=target&&reticle(target,camera,st.power)
+    tagSet(st,t,preview,camera,sight)
+    if(st.item===DYNAMITE&&(preview||charge))dynamiteTimer(st,preview||charge,camera)
     for(const q of hits){
       const p=st.players[q.id]
       q.age+=d
-      if(q.age>.08)print('-'+q.hp,clamp(p.x*.5,18,780),Math.max(27,p.y*.5-38-17*q.age),q.age<.25?F:Y,q.age<.8?2:1)
+      const x=left+p.x*.5*scale,y=top+(p.y*.5-28)*scale
+      if(q.age>.08&&x>=0&&x<=800)print('-'+q.hp,clamp(x,18,780),Math.max(27,y-10-17*q.age),q.age<.25?F:Y,q.age<.8?2:1)
     }
     hits=hits.filter(q=>q.age<1.05)
     kick=Math.max(0,kick-4*d);rattle=Math.max(0,rattle-16*d)
-    view.globalCompositeOperation='copy'
-    view.drawImage(g.canvas,0,0)
-    night.weather(t,st.wind)
-    const {scale,left,top}=camera
-    g.drawImage(view.canvas,left,top,800*scale,450*scale)
-    if(scale<1){
-      night.waves(t,top+st.tide*.5*scale)
-      tagSet(st,t,preview,camera)
-    }
     skyShot(st,t,d,camera)
     const b=st.shots[0]
     if(b&&b.item!==AIRSTRIKE&&b.y*scale/2+top<0)

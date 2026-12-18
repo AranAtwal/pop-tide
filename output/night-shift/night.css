@@ -25,11 +25,44 @@ box-shadow:inset 0 .17cqw #a87542,0 .16cqw #0b081b}
 .night dialog:has(table){width:min(590px,92vw)}
 .night dialog:has(table) p{margin:.6em 0}
 .night nav button:hover,.night #tools button:hover,.night #tray:hover{background:#513763;border-color:#ffe88a}
-.night #audio.off{color:#fa757b}
+.night #mixer{
+  --gold:#ffe267;--track:#514764;
+  display:flex;align-items:center;gap:.34em;font:bold 1cqw Consolas,monospace;
+  color:#fff2cb;background:#16122ce8;padding:0 .48em 0 0;
+  border:.13em solid #09061b;box-shadow:inset 0 .13em #514764,0 .16em #09061b
+}
+.night nav #mixer{height:2.12cqw}
+.night #mixer #audio{
+  display:grid;place-items:center;background:none;color:inherit;height:100%;width:2.1em;
+  min-width:0;padding:0;border:0;box-shadow:none;transform:none;font-size:inherit
+}
+.night #mixer #audio svg{width:1.18em}
+.night #audio .silent,.night #audio.off .waves{display:none}
+.night #audio.off .silent{display:block}
+.night #mixer:has(.off){color:#ff9395;--gold:#ff9395}
+.night #mixer #audio:hover{background:#513763}
+.night #mixer #level{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.night #mixer #volume{
+  appearance:none;width:6.5em;height:100%;padding:0;margin:0;cursor:pointer;border:0;border-radius:0;
+  background:linear-gradient(to right,var(--gold) var(--level,100%),var(--track) 0) center/100% .33em no-repeat
+}
+.night #volume::-webkit-slider-thumb{
+  appearance:none;width:.6em;height:1.04em;background:var(--gold);
+  border:.09em solid #120e21;box-shadow:inset 0 .16em #fff7c5
+}
+.night #volume::-moz-range-thumb{
+  width:.6em;height:1.04em;background:var(--gold);border-radius:0;
+  border:.09em solid #120e21;box-shadow:inset 0 .16em #fff7c5
+}
+.night #mixer :focus-visible{outline:2px solid #ffe267;outline-offset:1px}
+.night .volume-row{display:flex;align-items:center;justify-content:space-between;margin:12px 0}
+.night dialog #mixer{width:58%;height:42px;font-size:16px;background:#343152;box-shadow:none;border:0}
+.night dialog #mixer #volume{flex:1;width:0}
 .night dialog,.night dialog button,.night dialog input,.night dialog select{border-radius:1px}
 .night dialog{background:#19172f;border:3px solid #72608e}
 .night dialog h1,.night dialog button{font-family:'Consolas',monospace;font-weight:900}
 .night dialog button:not(.primary),.night dialog input,.night dialog select{background:#343152}
 .night dialog p{font-size:15px}
+.night dialog #map{font-size:14px;padding-inline:10px 0}
 .night.reviewing #menu,.night.reviewing #help{display:none}
 #review[hidden]{display:none}

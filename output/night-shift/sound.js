@@ -6,7 +6,7 @@ night.voice = (() => {
     if(bus)return true
     bus=sound.createDynamicsCompressor()
     bus.threshold.value=-19;bus.ratio.value=5
-    bus.connect(sound.destination)
+    bus.connect(masterGain)
     noise=sound.createBuffer(1,sound.sampleRate,sound.sampleRate)
     const data=noise.getChannelData(0)
     for(let i=0;i<data.length;i++)data[i]=2*Math.random()-1

@@ -16,6 +16,8 @@ let chargeStart = 0,
   held = false,
   sprint = false,
   muted = false,
+  lastVolume = 100,
+  masterGain,
   sound
 const keys = new Set(),
   buttons = []
@@ -39,7 +41,12 @@ function cmd(type, a, b) {
 }
 function audioStart() {
   if (!muted) {
-    sound ??= new AudioContext()
+    if (!sound) {
+      sound = new AudioContext()
+      masterGain = sound.createGain()
+      masterGain.gain.value = lastVolume / 100
+      masterGain.connect(sound.destination)
+    }
     if (sound.state === 'suspended') sound.resume()
   }
 }
@@ -53,7 +60,7 @@ function tone(f, to, d, wave = 'sine', volume = 0.08) {
   o.frequency.exponentialRampToValueAtTime(to, t + d)
   v.gain.value = volume
   v.gain.exponentialRampToValueAtTime(0.0001, t + d)
-  o.connect(v).connect(sound.destination)
+  o.connect(v).connect(masterGain)
   o.start()
   o.stop(t + d)
 }
@@ -69,17 +76,21 @@ function start(o) {
   held = false
   home()
 }
+function fitZoom() {
+  return Math.min(W / game.width, H / game.height)
+}
 function home() {
+  drag = null
   followFlight = false
   manualView = false
   focus = null
-  zoom = 1
-  cx = 800
-  cy = 450
+  zoom = fitZoom()
+  cx = game.width / 2
+  cy = game.height / 2
 }
 function clampCamera() {
-  cx = clamp(cx, 800 / zoom, W - 800 / zoom)
-  cy = clamp(cy, 450 / zoom, H - 450 / zoom)
+  cx = clamp(cx, 800 / zoom, game.width - 800 / zoom)
+  cy = clamp(cy, 450 / zoom, game.height - 450 / zoom)
 }
 function trackCamera(d) {
   if (s.phase === 'tide' || s.phase === 'end') {
@@ -88,16 +99,12 @@ function trackCamera(d) {
   }
   if (retreating() && (s.move || !who().ground)) {
     // A retreat is a positioning decision. Keep the character in view.
-    zoom = 1
-    cx = 800
-    cy = 450
-    followFlight = false
-    manualView = false
-    focus = null
+    home()
     return
   }
   if (s.phase === 'aim') {
-    if (drag || zoom <= 1) return
+    followFlight = false
+    if (drag || zoom <= fitZoom()) return
     const p = who()
     if (s.move || !p.ground) manualView = false
     if (manualView) return
@@ -113,13 +120,17 @@ function trackCamera(d) {
     followFlight = true
     manualView = false
   }
-  if (!followFlight || manualView || drag) return
+  if (!followFlight || manualView || drag || zoom === fitZoom()) return
   const b = s.shots[Math.floor(s.shots.length / 2)]
-  if (b) focus = { x: b.x + b.vx * 0.12, y: b.y + b.vy * 0.09 }
+  if (b) {
+    focus = b.item === Tide.AIRSTRIKE
+      ? { x: b.x, y: Math.max(game.height / 4, b.y) }
+      : { x: b.x + b.vx * 0.12, y: b.y + b.vy * 0.09 }
+  }
   if (!focus) return
   const blend = 1 - Math.exp(-d * 9)
-  const tx = clamp(focus.x, 800 / zoom, W - 800 / zoom)
-  const ty = clamp(focus.y, Math.min(450 / zoom, focus.y + 255 / zoom), H - 450 / zoom)
+  const tx = clamp(focus.x, 800 / zoom, game.width - 800 / zoom)
+  const ty = clamp(focus.y, Math.min(450 / zoom, focus.y + 255 / zoom), game.height - 450 / zoom)
   cx += (tx - cx) * blend
   cy += (ty - cy) * blend
 }
@@ -133,9 +144,9 @@ function world() {
 canvas.onwheel = (e) => {
   e.preventDefault()
   mouse = coords(e)
-  manualView = true
   const pre = world()
-  zoom = clamp(zoom * Math.exp(-e.deltaY * 0.001), 1, 2.3)
+  zoom = clamp(zoom * Math.exp(-e.deltaY * 0.001), fitZoom(), 2.3)
+  manualView = zoom > fitZoom()
   cx += pre.x - world().x
   cy += pre.y - world().y
   clampCamera()
@@ -158,8 +169,9 @@ canvas.onpointerdown = (e) => {
   audioStart()
   mouse = coords(e)
   if (e.button !== 0) {
-    manualView = true
+    manualView = zoom > fitZoom()
     drag = { ...mouse, cx, cy }
+    canvas.setPointerCapture(e.pointerId)
     return
   }
   if (!myTurn()) return
@@ -237,12 +249,40 @@ onkeyup = (e) => {
   if (['KeyA', 'KeyD', 'ArrowRight', 'ArrowLeft'].includes(e.code)) movement()
   if (e.code === 'Space') cmd(performance.now() - chargeStart < 140 ? 'cancel' : 'fire')
 }
-$('audio').onclick = () => {
-  muted = !muted
-  $('audio').classList.toggle('off', muted)
-  $('audio').title = muted ? 'Enable sounds' : 'Mute sounds'
+const mixer = $('mixer'), speaker = $('audio'), volume = $('volume')
+function setVolume(percent) {
+  muted = percent === 0
+  if (!muted) lastVolume = percent
+  speaker.classList.toggle('off', muted)
+  speaker.setAttribute('aria-pressed', String(muted))
+  speaker.title = muted ? 'Unmute sounds' : 'Mute sounds'
+  if (volume) {
+    volume.value = percent
+    volume.setAttribute('aria-valuetext', percent + '%')
+    volume.style.setProperty('--level', percent + '%')
+    $('level').textContent = percent + '%'
+  }
   audioStart()
+  // A short ramp also changes sounds already playing without an audible click.
+  if (masterGain) masterGain.gain.setTargetAtTime(percent / 100, sound.currentTime, 0.006)
+}
+speaker.onclick = () => {
+  setVolume(muted ? lastVolume : 0)
   tone(460, 850, 0.25)
+}
+if (mixer) {
+  volume.oninput = () => setVolume(volume.valueAsNumber)
+  volume.onchange = () => tone(520, 710, 0.1)
+  volume.onpointerup = () => volume.blur()
+  // Keep native keyboard adjustments from moving, aiming or jumping.
+  mixer.onkeydown = mixer.onkeyup = (e) => {
+    if (e.code === 'Space' || e.code === 'Enter' || (e.target === volume && e.code.startsWith('Arrow'))) {
+      e.stopPropagation()
+    }
+  }
+  panel.addEventListener('close', () => {
+    if (!panel.open) $('fullscreen').before(mixer)
+  })
 }
 $('fullscreen').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
@@ -258,11 +298,14 @@ items.forEach(([name, hint], i) => {
   $('tools').append(button)
   buttons.push(button)
 })
+// Reuse one set of local controls inside modal menus while the toolbar is inert.
+const volumeRow = mixer ? '<div class="volume-row">Master volume</div>' : ''
 function dialog(title, body, close = true) {
   release()
   tip = ''
   panel.innerHTML =
     (close ? '<button id="close" aria-label="Close">×</button>' : '') + '<h1>' + title + '</h1>' + body
+  panel.querySelector('.volume-row')?.append(mixer)
   if (close)
     $('close').onclick = () => {
       if (s.over) finish()
@@ -292,7 +335,10 @@ function setupFields() {
     field(
       'map',
       'Island',
-      maps.map((m, i) => [i, m]),
+      maps.map((m, i) => {
+        const { width, height } = Tide.dimensions(i)
+        return [i, width > W ? m + ' · ' + width + '×' + height : m]
+      }),
       opts.map,
     ) +
     field(
@@ -311,6 +357,7 @@ function menu() {
     field('count', 'Players', nums, opts.count) +
       field('humans', 'On this PC', [], 0) +
       setupFields() +
+      volumeRow +
       '<details><summary>Player names</summary><div id="names"></div></details><p class="mini">Extra seats go to computer players. Share one keyboard to play with friends.</p><div class="row"><button id="again">Restart</button><button id="play" class="primary">New match</button></div>' +
       (location.protocol.startsWith('http')
         ? '<div class="row"><button id="room">Private room</button></div>'
@@ -466,6 +513,7 @@ function roomForm(id) {
     id ? 'Join private match' : 'Private match',
     '<label>Nickname<input id="name" maxlength="10" placeholder="Pip"></label>' +
       (id ? '' : setupFields()) +
+      volumeRow +
       '<div class="row"><button class="primary" id="join">' +
       (id ? 'Join' : 'Create room') +
       '</button></div>',
@@ -499,6 +547,7 @@ function roomMenu() {
       (ready
         ? '<p class="mini">The clock keeps running while this menu is open.</p>'
         : '<p>Send this link to your friends.</p><input id="invite" readonly><button id="copy">Copy</button>') +
+      volumeRow +
       '<div class="row"><button id="leave">Leave</button>' +
       (host
         ? '<button class="primary" id="begin">' + (ready ? 'Restart' : 'Start match') + '</button>'
@@ -580,7 +629,7 @@ function connect() {
       panel.close()
     }
     const { players, ...state } = msg.state
-    for (const m of state.changes.slice(s.changes.length)) Tide.edit(game.mask, m)
+    for (const m of state.changes.slice(s.changes.length)) Tide.edit(game.mask, m, game.width)
     // Keep the same player objects used by placement and trajectory previews.
     players.forEach((p, i) => Object.assign(s.players[i], p))
     for (const key of Object.keys(s)) {
