@@ -1,4 +1,4 @@
-// Night Shift draws at 800 x 450 with two simulation pixels per art pixel.
+// Pixel scenery and effects draw at 800 x 450. Characters use the full display canvas.
 const { W, H, clamp, rng, items, colors, maps } = Tide
 const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d')
 const night = (() => {
@@ -10,7 +10,7 @@ const night = (() => {
     g.imageSmoothingEnabled=false
     return g
   }
-  const screen=make(), bg=make(), soil=make(), front=make(), sea=make(800,380)
+  const screen=make(), backdrop=make(), bg=make(), soil=make(), front=make(), sea=make(800,380)
   const R=Math.round, {sin,cos,PI}=Math
   let g=screen, random=rng(1), polar
   function resize(g,w,h){
@@ -191,7 +191,7 @@ const night = (() => {
   }
   // Windborne motes and a pair of little salvage balloons above the horizon.
   function weather(t,wind){
-    target(screen)
+    target(backdrop)
     if(polar){
       g.drawImage(polar,0,0)
       for(let i=0;i<86;i++){
@@ -441,5 +441,5 @@ const night = (() => {
     }
   }
   skies()
-  return {screen,terrain,front,ground,patch,weather,waves,make,resize,target,rect,disc,line,cross,poly,black,sun,cream}
+  return {screen,backdrop,terrain,front,ground,patch,weather,waves,make,resize,target,rect,disc,line,cross,poly,black,sun,cream}
 })()

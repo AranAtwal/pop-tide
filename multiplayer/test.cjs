@@ -7,7 +7,7 @@ const { once } = require('node:events')
 // by the other player. A matching weapon selection alone is insufficient.
 async function observeRing(page) {
   await page.evaluate(() => {
-    const screen = night.screen, rect = screen.fillRect, clear = screen.clearRect
+    const screen = night.backdrop, rect = screen.fillRect, clear = screen.clearRect
     const palette = ['#ffc355b8','#ff7959','#80ffab'].map(color=>{
       screen.fillStyle = color
       return screen.fillStyle

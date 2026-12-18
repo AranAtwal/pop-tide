@@ -154,6 +154,7 @@ const Tide = (() => {
   const jumpsLeft = stamina => Math.floor((stamina + staminaEpsilon) / jumpCost)
   // Weapon knockback and the collisions it causes share these energy losses.
   const impact = { floor: 0.38, wall: 0.48, body: 0.6, glide: 0.82, friction: 0.34, stop: 12 }
+  const turnEndingFallDamage = 15
   const bodyDiameter = 36
   // Horizontal, vertical launch speeds in world pixels per second.
   const jumps = {
@@ -875,12 +876,15 @@ const Tide = (() => {
         if (!p.ground && dropSpeed > 545) {
           const amount = Math.min(p.hp, Math.floor((dropSpeed - 500) / 7))
           p.hp -= amount
-          if (p === active()) stopRetreat()
           if (!p.hp) s.lost.push(p.name)
           event('hurt', p.x, foot - 40, amount, players.indexOf(p))
-          if (s.phase === 'aim' && p === active()) {
-            s.result = 'FALL'
-            settle()
+          // Judge each landing separately. A lethal fall always ends control.
+          if (p === active() && (!p.hp || amount >= turnEndingFallDamage)) {
+            stopRetreat()
+            if (s.phase === 'aim') {
+              s.result = 'FALL'
+              settle()
+            }
           }
         }
         p.y = foot
@@ -1316,6 +1320,6 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, openingMatch, gait, maxStamina, jumpCost, jumpsLeft, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+  return { make, openingMatch, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

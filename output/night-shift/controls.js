@@ -162,6 +162,7 @@
       <tr><td>Fire</td><td>Left click</td></tr></table>
       <p><strong>Stamina</strong> &nbsp; Each turn gives you eight seconds of walking or three jumps. Walking drains the bar as you move. A jump or backflip costs one full section. Aiming and firing are free. Save stamina for your retreat.</p>
       <p>Hold A or D as you jump to travel left or right. Your path is set at takeoff. During retreat you run automatically with A or D. At a drop, jump or press the direction again to step off.</p>
+      <p><strong>Falls</strong> &nbsp; Losing ${Tide.turnEndingFallDamage} HP or more in one landing ends your turn or stops your retreat. Survive a smaller fall and you can keep going.</p>
       <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Tap for a short shot. Hold left click to cycle power up and down. Release to fire on either pass. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
       <p>Rockets follow the wind and explode on contact. Grenades bounce for three seconds. You can move for up to two seconds after firing.</p>
       <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either. Crates refill grenades and Blink.</p>

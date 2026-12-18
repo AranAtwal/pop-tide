@@ -1,9 +1,8 @@
-// A cast of springtails. Draw the limbs, shell, eyes and launcher independently.
+// Pixel art for the inventory, projectiles and map objects.
 ;(() => {
   const {screen,rect,line,disc,cross,black:K,cream:F,sun:Y}=night
   const {SHOTGUN,DYNAMITE,AIRSTRIKE}=Tide
-  const sprite=night.make(96,96)
-  let g=screen
+  const g=screen
   const shades=[
     ['#ff6651','#af2342','#ffac66'],['#ffd22c','#ce6424','#fff38b'],
     ['#4bff9e','#1b8878','#c0ff9b'],['#ff86c4','#ad316e','#ffe5cb'],
@@ -132,170 +131,6 @@
     rect(x-5,y-10,11,4,K);rect(x-4,y-9,9,2,'#ff5133')
     rect(x-1,y-14,2,7,'#ffdf94')
   }
-  function actor(p,i,t,state){
-    const {active,walking,running,alarm,hurt,pose,recoil,landed,look,phase,charge,item}=state
-    const [color,shadow,lit]=shades[i]
-    const step=Math.floor(p.distance*6/28)%6
-    const bounce=pose?0:walking?(running?[0,2,3,0,2,3]:[0,1,2,0,1,2])[step]:Math.round(.52*Math.sin(t*4+i))
-    const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
-    const y=R(p.y/2)-10,x=R(p.x/2)
-    const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
-    const crouch=p.prep?1-p.prep.left/p.prep.ticks:0
-    const clutch=R(2*charge)
-    const panic=alarm||hurt||(!p.ground&&p.vy>320)
-    const rolling=pose&&!p.ground&&Math.abs(pose.spin)>3,skidding=pose&&p.ground&&p.knocked
-    const kick=rolling?R(2.5*Math.sin(2*pose.angle)):0
-    const lag=rolling?R(pose.spin*dir*.46):0
-    const impact=pose?Math.max(landed,pose.squash):0
-    if(p.ground)disc(x,y+10,9,1,'#20152eba')
-    g=sprite
-    night.target(g)
-    g.clearRect(0,0,96,96)
-    g.save();g.translate(48,48)
-    // Keep the barrel on the launch ray, with the face and feet in front.
-    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
-    if(armed){
-      g.save()
-      if(item===SHOTGUN){
-        g.rotate(-p.angle*Math.PI/180-recoil*.12)
-        g.translate(16-R(recoil*6),1)
-        weapon(SHOTGUN,0,0,1.24)
-        disc(4,4,3,3,K);disc(4,4,2,2,color)
-        if(recoil>.52){disc(17,-2,5,3,'#ff802e');cross(18,-2,F,7)}
-      }else if(item===DYNAMITE){
-        if(aim)rect(11,-1,3,5,lit)
-        disc(12,5,3,3,K);disc(12,5,2,2,color)
-      }else if(item===AIRSTRIKE){
-        rect(11,-6,7,11,K);rect(12,-5,5,9,'#546983');rect(13,-4,3,3,'#66ffba')
-        rect(15,-14,2,10,K);rect(15,-14,2,2,'#ff6c41')
-        disc(12,4,3,3,K);disc(12,4,2,2,color)
-      }else if(item===1){
-        // Wind up behind the shoulder, then follow through with an empty hand.
-        const a=aim ? .12+charge*2.42 : p.angle*Math.PI/180+.32-(1-recoil)*1.12
-        const u=R(17*Math.cos(a)),v=R(-17*Math.sin(a))
-        line(0,2,u-1,v+3,K,4);line(0,2,u,v+3,color,2)
-        if(aim)weapon(1,u,v,.86,-charge*.5)
-        disc(u,v+5,3,3,K);disc(u,v+5,2,2,color);rect(u,v+4,2,1,lit)
-      }else{
-        g.rotate(-p.angle*Math.PI/180)
-        g.translate(8-R(recoil*5),0)
-        rect(-18,-4,38,9,K);rect(-17,-3,36,7,'#3f4949')
-        rect(-17,-3,36,4,'#828f6b');rect(-17,-3,36,1,'#ddeda4')
-        rect(-19,-5,5,11,K);rect(-18,-4,3,9,'#747787');rect(-18,-4,3,2,'#ece8ca')
-        rect(6,-3,5,7,'#b23e2c');rect(6,-2,5,3,'#ff7c39');rect(6,-3,5,1,Y)
-        rect(14,-5,7,11,K);rect(15,-4,4,9,'#666a7b');rect(15,-4,4,2,'#ecebda')
-        rect(19,-3,2,7,'#231a33')
-        rect(11,-8,2,5,K);rect(10,-8,4,2,K);rect(11,-7,2,1,'#ff7756')
-        if(recoil>.6){disc(23,0,5,3,'#ff9a23');cross(24,0,'#fff2a2',6)}
-        disc(6,4,3,3,K);disc(6,4,2,2,color);rect(6,3,2,1,lit)
-      }
-      g.restore()
-    }
-    for(let d of [-1,1]){
-      let u=d*4,v=8
-      if(rolling){
-        u=d*(6+kick);v-=d*kick
-        line(d*4,4,u,v,K,3);line(d*4,4,u,v,shadow)
-      }else if(walking){
-        u+=d*R((running?6:4)*Math.cos(step*Math.PI/3))
-        v-=R(3*Math.max(0,d*Math.sin(step*Math.PI/3)))
-      }else if(!p.ground)v=p.jumpKind==='up'?9:8+d*2
-      disc(u,v,4,2,K);rect(u-2,v-1,5,2,'#844544');rect(u,v-1,3,1,'#efa552')
-    }
-    const squash=pose?0:Math.max(landed,crouch)
-    g.translate(R(recoil*(item===1?2:-3))-clutch+(running?3:walking?1:0),-bounce+R(squash*3)+clutch)
-    if(squash>.2)g.scale(1+squash*.24,1-squash*.34)
-    // Paired antennae react to launch and landing. Every silhouette has its own crest.
-    for(let d of [-1,1]){
-      const u=d*(i===4?9:6)-3+R(Math.sin(t*5+i)*1.2)-clutch*2-(running?5:lag)
-      const v=(panic?-16:-13)+((i+d+2)%3)+R(Math.max(impact,landed)*4+Math.abs(lag)*.5)
-      line(-2+d*3,-5,u,v,K,2)
-      disc(u,v,2,2,K);disc(u,v,1,1,color)
-    }
-    disc(-3,0,8,8,K);disc(-3,0,7,7,shadow);disc(-3,-2,6,5,color)
-    line(-9,0,-6,-4,lit);line(-8,4,-4,0,K)
-    disc(2,0,8,8,K);disc(2,0,7,7,shadow)
-    disc(2,-1,7,6,color);rect(-2,-6,7,2,lit)
-    if(i===1){
-      disc(-1,-10,7,4,K);disc(-1,-10,6,3,'#427ee7')
-      rect(-6,-12,10,1,'#87bfff');rect(-8,-10,15,3,K);rect(-7,-10,13,2,'#80e8ff')
-      disc(-3,-15,2,2,K);disc(-3,-15,1,1,F)
-    }
-    if(i===3){
-      for(let d of [-1,1]){
-        disc(-4+d*3,-10,3,3,K);disc(-4+d*3,-10,2,2,'#ff466c')
-      }
-      rect(-5,-11,3,3,Y)
-    }
-    if(i===2){line(-6,-7,-11,-12,K,2);line(-6,-7,-7,-12,lit,2)}
-    if(i===5){rect(-6,-8,14,2,'#e5feff');rect(-10,-8,5,3,'#398ad6')}
-    if(i===0){
-      rect(-7,-9,14,3,K);rect(-8,-9,14,2,'#ff4039')
-      line(-6,-8,-13-clutch,-11+R(Math.sin(t*7)),'#fe4336',2)
-    }
-    if(i===4){
-      for(let a of [-6,-2,2]){
-        line(a,-7,a-3,-12,K,3);line(a,-7,a-2,-10,'#c394ff',2)
-      }
-    }
-    const eyes=panic?5:4
-    const blink=impact>.52||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
-    for(let a of [0,7])disc(a,-3,eyes,eyes+1,K)
-    for(let a of [0,7]){
-      const h=eyes-(blink?3:0)
-      disc(a,-3,eyes-1,h,'#fffdef')
-      if(!blink){
-        const dx=clamp(R(look[0]*dir*2),-2,2)
-        rect(a+dx-1,-4+R(look[1]*1.5),panic?2:3,panic?2:4,K)
-        if(aim)line(a-3,a===0?-8:-6,a+3,a===0?-6:-8,K,2)
-      }
-    }
-    if(panic||charge>.7){
-      disc(4,4,3,3,K);rect(3,5,3,1,'#f24562')
-    }else{
-      rect(2,4,5,1,K);rect(7,3,1,1,K);rect(3,4,3,1,F)
-    }
-    if(running){
-      const swing=R(Math.cos(step*Math.PI/3)*4)
-      for(let side of [-1,1]){
-        const u=side*(9+swing),v=side*swing+1
-        line(side*5,2,u,v,K,2)
-        disc(u,v,3,3,K);disc(u,v,2,2,color);rect(u,v-1,2,1,lit)
-      }
-    }else if(rolling||skidding){
-      // Flail on the way round, then reach down to brace against the ground.
-      for(let side of [-1,1]){
-        const u=side*(skidding?9:12-kick),v=skidding?5:-2+side*kick*2
-        line(side*7,1,u,v,K,3);line(side*7,1,u,v,color)
-        disc(u,v,3,3,K);disc(u,v,2,2,color);rect(u,v-1,2,1,lit)
-      }
-    }else if(!armed){
-      const j=panic?R(3*Math.sin(t*27)):0
-      disc(-7,panic?-6+j:4,3,3,K);disc(-7,panic?-6+j:4,2,2,color)
-      disc(9,panic?-5-j:4,2,2,K);disc(9,panic?-5-j:4,1,1,lit)
-    }
-    g.restore()
-    g=screen
-    night.target(g)
-    g.save();g.translate(x,y)
-    if(pose){
-      // Compress along the ground even when the character lands upside down.
-      g.translate(0,R(impact*2))
-      g.scale(1+impact*.16,1-impact*.23)
-      g.rotate(pose.angle)
-    }else if(p.flip)g.rotate(-p.flip*2*Math.PI*clamp((p.vy+Tide.jumps.flip[1])/750,0,1))
-    else if(!p.ground&&p.jumpKind==='forward')g.rotate(.23*p.dir)
-    else if(!p.ground&&p.jumpKind==='hop')g.rotate(-.27*p.dir)
-    else if(hurt&&!p.ground)g.rotate(p.vx<0?-.57:.57)
-    else if(p.knocked&&p.ground)g.rotate(-.32*Math.sign(p.vx))
-    g.scale(dir,1)
-    g.drawImage(sprite.canvas,-48,-48)
-    g.restore()
-    if(alarm&&!hurt){
-      const u=x+13*dir
-      rect(u-1,y-20,5,11,K);rect(u,y-19,3,5,Y);rect(u,y-12,3,2,Y)
-    }
-  }
   function crateAt(x,y,t){
     for(let d of [-1,1])for(let i=0;i<3;i++)
       line(x+d*7,y-1+i*2,x+d*(18-2*i),y-5+i*3+sinWing(t),F,2)
@@ -305,6 +140,315 @@
     rect(x-4,y-1,9,3,F);rect(x-1,y-4,3,9,F)
   }
   function sinWing(t){return R(3*Math.sin(t*8))}
-  Object.assign(night,{actor,weapon,icons,crateAt,shades,bomber,bomb})
+  Object.assign(night,{weapon,icons,crateAt,shades,bomber,bomb})
+})()
+
+// Inked cast. Paths use the same two-world-pixel units as the terrain, but
+// render directly into the camera transform, without a low-resolution sprite.
+;(() => {
+  const c=ctx, {PI,sin,cos}=Math
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE}=Tide
+  const K='#19132e',F='#fffae5',hot='#ff333b',gold='#ffbd39',shine='#fffef9'
+  const palettes=[
+    ['#ff5337','#d9233c','#ff9853','#9e1941'],['#ffd029','#ea7921','#fff292','#a52e32'],
+    ['#36ed91','#09a989','#c4ff83','#165576'],['#ff6499','#d62372','#ffc190','#872562'],
+    ['#bc78ff','#8046dc','#f1b7ff','#452495'],['#49dfff','#297bd4','#bdffff','#2547ad']
+  ]
+  // Only static outlines go in this cache. Moving joints use transforms.
+  const paths=new Map()
+  function paint(p,col,stroke,weight){
+    if(col){c.fillStyle=col;c.fill(p)}
+    if(stroke){c.strokeStyle=stroke;c.lineWidth=weight;c.stroke(p)}
+  }
+  function shape(d,col,stroke=K,weight=1.12){
+    let path=paths.get(d)
+    if(!path){path=new Path2D(d);paths.set(d,path)}
+    paint(path,col,stroke,weight)
+  }
+  const line=(d,w=.83,col=K)=>shape(d,null,col,w)
+  const flat=(d,color)=>shape(d,color,null)
+  function dot(x,y,rx,ry,color,stroke=null,w=1,r=0){
+    c.beginPath()
+    c.ellipse(x,y,rx,ry,r,0,PI*2)
+    c.fillStyle=color;c.fill()
+    if(stroke){c.strokeStyle=stroke;c.lineWidth=w;c.stroke()}
+  }
+  function joint(x,y,u,v,r,color){
+    c.beginPath();c.moveTo(x,y);c.lineTo(u,v)
+    c.strokeStyle=color;c.lineWidth=r;c.stroke()
+  }
+  function launcher(){
+    shape('M-10 -4H24V4H-10Z','#505846')
+    flat('M-9 -3.4H24V.5H-9Z','#8c9b5a')
+    flat('M-10 -3.45H24V-2.35H-10Z','#e2ef92')
+    shape('M-10.9 -5L-6.8 -4V4L-10.9 5Z','#7e88a0')
+    flat('M-10 0H-7.4V3.7L-10 4.34Z','#373451')
+    shape('M12.5 -4.1H18.3V4.1H12.5Z',hot)
+    flat('M13 -3.5H17.8V-1.8H13Z','#ffb453')
+    line('M15.5 -3.45V3.4',1.47,gold)
+    shape('M19 -4V-6Q19 -7 20 -7H22V-4Z','#647283',K,.83)
+    dot(20.7,-6.4,1.02,1.02,hot,K,.65)
+    shape('M22.6 -5.6H28V5.6H22.6Q21.5 4 21.5 0T22.6 -5.6Z','#41435d')
+    flat('M23 -4.98H27V-.4H22.04Q22.1 -3.3 23 -4.98','#8897b5')
+    line('M23.5 -3.95H27.1',.82,F)
+    dot(27.9,0,2.16,5.56,'#a4acc4',K,1)
+    dot(28.11,0,1.29,4.09,K)
+    dot(24.1,1.65,.54,.55,gold)
+    shape('M11 4H15V8.8H10Z','#34304a')
+  }
+  function shotgun(){
+    shape('M-3 -2H14V2H10L8 6H5V2H1L-3 4Z','#994133')
+    flat('M-2 -1H9V.4H1L-2 1.8Z','#fb974a')
+    shape('M8 -3H29V1H8Z','#484363')
+    flat('M8.6 -2.5H28.5V-1.2H8.6Z','#b8cee4')
+    line('M14 -2H26',.66,shine)
+    shape('M6 -3H13V2H6Z',gold)
+    shape('M14 .2H25V4H14Z','#ce5239')
+    line('M16 1V3M18 1V3M20 1V3M22 1V3',.9,gold)
+    shape('M26 -3.8H29V2H26Z','#53516a')
+    dot(26,-4.3,1,1,hot,K,.7)
+    dot(29,0,1.1,2.8,K)
+  }
+  function grenade(){
+    dot(-4,-5.4,2.1,2.1,'#abb5c6',K,.96)
+    dot(-4,-5.4,.9,.9,K)
+    shape('M-2 -4V-7H3L7 -3V1H5V-2L2 -4Z','#a7b3ca')
+    line('M-1 -6.08H2.6L5 -3.7',.85,F)
+    dot(0,1,5.5,5.9,'#447338',K,1.16)
+    dot(-1,-.25,4,4,'#94bd45')
+    line('M-4.88 -.99H5M-4.95 2.63H4.94M-1.5 -4.55Q-2.7 .8 -1.5 6.47M1.5 -4.55Q2.7 .8 1.5 6.47',.88,'#203632')
+    line('M-3.46 -1.94L-2.62 -2.74M-.96 .1H.27',1,'#edff86')
+  }
+  function grip(x,y,[v,m,l]){
+    joint(5,1,x,y,4.2,K)
+    joint(5,1,x,y,2.4,m)
+    c.save();c.translate(x-13,y+5)
+    shape('M9.8 -5.1Q9.3 -7.8 11.25 -7.2Q12 -8.56 13.29 -7.79Q14.47 -8.86 15.7 -7.25Q17.74 -5.33 15.33 -3.12Q13.04 -.9 10.75 -2.6Z',v,K,.91)
+    line('M11.3 -7.23L12.12 -6.1M13.3 -7.8L14.1 -6.72',.51)
+    line('M10.75 -5.42Q11.43 -6.01 12 -4.85',.87,l)
+    c.restore()
+  }
+  function equipment(p,item,aim,charge,recoil,colors){
+    const a=p.angle*PI/180
+    c.save()
+    if(item===1){
+      // The throwing arm follows the power cycle, then swings through empty.
+      const windup=aim ? .12+charge*2.42:a+.32-(1-recoil)*1.12
+      const x=17*cos(windup),y=-17*sin(windup)
+      if(aim){
+        c.save();c.translate(x,y);c.rotate(-charge*.5)
+        grenade();c.restore()
+      }
+      grip(x,y+5,colors)
+    }else if(item===DYNAMITE){
+      // Keep the placed bundle and the blast ring visible at the player's feet.
+      grip(12,4,colors)
+    }else if(item===AIRSTRIKE){
+      line('M15 -4V-13',1.32)
+      dot(15,-13,1.04,1.04,hot,K,.53)
+      shape('M10 -6H17V4H10Z','#505978')
+      flat('M11 -5H16V-2H11Z','#7affbe')
+      line('M12 0H15M12 1.5H15',.66)
+      grip(12,4,colors)
+    }else{
+      // Pivot about the true launch origin, independent of crouch and breathing.
+      const pump=item===SHOTGUN
+      const angle=a+(pump?recoil*.12:0),slide=recoil*(pump?6:5)
+      c.save();c.rotate(-angle);c.translate(-slide,0)
+      if(pump)shotgun()
+      else launcher()
+      if(recoil>.54){
+        c.translate(29,0)
+        shape('M0 -1L6 -5L5 -2L12 0L5 2L6 5L0 1Z','#fff9bb','#ff892e',1)
+      }
+      c.restore()
+      const x=(pump?18:13.5)-slide
+      grip(x*cos(angle)+4*sin(angle),4*cos(angle)-x*sin(angle),colors)
+    }
+    c.restore()
+  }
+  function head(i,[v,m,l,d],sway,lift,flutter){
+    // Bend the antennae from their roots, independently of the headgear.
+    for(const side of [-1,1]){
+      const x=side<0?-9.66:4.15,y=side<0?-13.65:-14.14
+      c.save();c.translate(-2+side*2,-5);c.rotate(sway+side*lift*.055)
+      c.translate(2-side*2,5)
+      line(side<0?'M-4 -5Q-5 -12 -9 -13.5':'M.4 -5Q.1 -12 3.7 -14.2',1.45)
+      dot(x,y,1.8,1.8,v,K,1.03);dot(x-.55,y-.59,.66,.51,F)
+      c.restore()
+    }
+    shape('M-3.1 -7.25C-13.05 -11 -15.36 7.37 -5 7.17Q-.25 8.23 1 -3Z',d)
+    flat('M-10.72 1.54Q-11.18 -5.34 -5.4 -6.95L-2.3 -2.82L-8.5 2.7Z',v)
+    line('M-10.09 -1.4Q-9.72 -3.3 -8.8 -4.15',.85,l)
+    line('M-10 2.91L-7 -.52',.85)
+    const face='M-7.12 1.03C-7.47 -4.94 -4.45 -8.67 1.53 -8.49C7.43 -8.9 10.6 -5.52 10.21 -.51C10.2 5.53 6.18 8.22 1.78 8.21Q-6.3 8.13 -7.12 1.03Z'
+    shape(face,m)
+    flat('M-6.68 -.16C-6.57 -5.09 -3.28 -8.26 2.36 -7.86Q10 -7.73 9.68 -.14Q9.8 6.05 3.01 6.21Q-3.42 6.23 -6.68 -.16Z',v)
+    flat('M-6.4 -2Q-4 -9 3.1 -7.7L6.56 -4Z',l)
+    if(i===0){
+      c.save();c.translate(-9,-7);c.rotate(flutter);c.translate(9,7)
+      shape('M-8 -6.66Q-12.82 -6.16 -14.81 -7.48Q-16.7 -9.15 -18.3 -8.33Q-16.12 -11.7 -12.59 -10.16L-8 -9Z',hot,K,.94)
+      shape('M-9 -6.68Q-11.86 -8.5 -14 -5.23L-16.42 -4.44Q-13.37 -3.03 -9.17 -5.12Z','#d9243f',K,.85)
+      c.restore()
+      shape('M-10 -7.79C-8.1 -10.52 1 -10.45 6.52 -8.45L8.96 -5.2Q.28 -8.03 -9.91 -4.42Z',hot,K,.93)
+      line('M-7.67 -8Q-3.35 -9.56 3.9 -8.41',.85,'#ff8963')
+      dot(-9.33,-6.2,1.99,1.9,hot,K,.83);dot(-9.93,-6.83,.59,.6,gold)
+    }else if(i===4){
+      shape('M-7 -5C-16 -15 -5.1 -15.6 -4 -10C-6.71 -17.4 .28 -17.07 1.61 -11C2.45 -16.34 8.61 -13.82 6.1 -7.22L2.66 -6.28Z',m)
+      flat('M-7 -6.38Q-13.63 -14.51 -6.49 -11.48Q-5.12 -10.26 -4.08 -6.85Z',v)
+      flat('M-2.52 -7.23Q-6.16 -15.92 -.79 -13.09Q1 -10.95 1.67 -7Z',v)
+      flat('M2.67 -7.6Q1.69 -14.26 5.64 -11.87Q6.72 -9.31 4.96 -7Z',v)
+      line('M-2.8 -12.36Q-2.74 -13.19 -1.86 -12.7M-8.6 -10.38L-8.25 -10.7M3.51 -10.87L4.14 -11.28',.94,l)
+    }else if(i===1){
+      dot(-1,-9.52,7.55,4.72,'#297bdb',K)
+      dot(-1,-14.4,2.33,2.33,F,K)
+      dot(-.78,-7.6,8.13,1.86,'#72deff',K)
+    }else if(i===2){
+      for(const d of [-1,1])dot(-4+d*2.66,-10.69,2.62,4.56,l,K,1,.65*d)
+    }else if(i===3){
+      for(const d of [-1,1])dot(-3+d*3.44,-9.82,3.73,3.17,hot,K)
+      dot(-3,-9,1.91,1.91,gold,K)
+    }else{
+      line('M-9 -5.3Q-3 -9 7 -6',4,K);line('M-9 -5.3Q-3 -9 7 -6',2.45,F)
+      dot(-1,-7.19,1.83,1.74,hot)
+    }
+  }
+  function expression(aim,panic,blink,charge,dx,dy,lit){
+    for(const j of [1,0]){
+      const x=j?6.84:-.64
+      if(blink){
+        line(j?'M3.9 -3.68Q6 -1.4 9.6 -3.82':'M-4 -3.82Q-.22 -1.14 2.54 -3.79',1.42)
+        continue
+      }
+      const wide=panic ? .55:0
+      dot(x,-2.9,(j?4.13:4.86)+wide,5.12+wide,'#e9d8e6',K,1.08,.05)
+      dot(x+.02,-3.35,(j?3.56:4.28)+wide,4.15+wide,F)
+      const px=x+dx,py=-2.8+dy
+      dot(px,py,panic?1.12:1.74,panic?1.5:2.49,K,null,1,.11)
+      dot(px-.61,py-.91,panic ? .4:.68,panic ? .43:.75,shine)
+      if(!aim||panic)line(j?'M4 -8.1Q6 -10.79 9.86 -8.71':'M-4.5 -8.42Q-2.02 -10.1 .03 -8.77',.87)
+    }
+    if(aim&&!panic){
+      flat('M-6.63 -8.29Q-5.47 -9.88 -3.79 -9.23L3.74 -5.88Q7 -8.13 11.22 -8.99Q10.54 -7.59 8.85 -6.52L3.85 -3.59L-3.4 -7.18Z',K)
+    }
+    if(panic){
+      dot(3.41,4.62,2.45,2.12,K)
+      dot(3.49,5.51,1.49,.68,'#ff726a')
+    }else if(charge>.7){
+      shape('M-.64 5.8Q-.56 3.09 2.7 3.61Q6.21 2.35 6.93 5.41L5.5 6Q2.23 5.41 -.64 5.8Z',F,K,.83)
+      line('M.19 4.76L6.3 4.31M3.1 3.85V5.48',.43)
+    }else if(aim){
+      shape('M-.37 3.85Q3.49 4.16 6.77 3.33C5.38 7.15 1.62 7.58 -.37 3.85Z',K,K,.65)
+      flat('M.73 4.14Q3.81 4.49 5.94 3.88L5.04 4.61Q2.21 5.76 .73 4.14Z',F)
+      flat('M2.1 5.98Q3.4 4.85 4.9 5.47Q3.48 6.73 2.1 5.98Z','#ff726a')
+    }else line('M.09 4.04Q3.61 6.11 6.58 3.62M-.68 4.95L.82 3.62',.82)
+    line('M-4.72 3.72L-4.31 2.78M-3.16 4.01L-2.73 3.04',.68,lit)
+  }
+  function hand(x,y,[v,m,l]){
+    c.save();c.translate(x+7,y-4)
+    shape('M-10.18 5.45Q-11.72 2.14 -8.1 1.11Q-6.67 .06 -5.36 1.36Q-3.05 2.42 -4.33 4.36Q-5.12 8.18 -9.04 6.41Z',m,K,.97)
+    flat('M-9.85 4.06Q-9.77 1.55 -6.89 1.41Q-4.63 1.13 -4.57 3.52Q-6.19 5.9 -9.85 4.06Z',v)
+    line('M-8.89 2.85L-7.66 2.05',.81,l)
+    c.restore()
+  }
+  // Each planted boot travels back seven art units over one 14px footstep.
+  // Recover the other foot in an arc. Pausing or hitting a wall stops the cycle.
+  function boots(p,walking,stride,rolling,kick,shadow){
+    for(const side of [-1,1]){
+      let x=side*5.1-.2,y=0,tilt=0
+      if(rolling){
+        x=side*(6+kick);y=-side*kick;tilt=side*.48
+      }else if(walking){
+        const phase=(stride+(side<0?1:0))%2
+        const lift=phase>1?sin((phase-1)*PI):0
+        x=side*3.1+7*(Math.abs(1-phase)-.5)
+        y=-3.7*lift;tilt=lift*.53*sin(phase*PI*2)
+      }else if(!p.ground){
+        const up=p.jumpKind==='up'
+        x+=side*(up ? .7:2.7)
+        y=up?-1.5:side*.85-.5
+        tilt=side*-.43
+      }
+      // Keep the ankles connected when the body spins or the legs extend.
+      if(!p.ground||walking){
+        joint(4*side,3,x,y+7,3.8,K)
+        joint(4*side,3,x,y+7,2,shadow)
+      }
+      c.save();c.translate(x,y+8);c.rotate(tilt);c.translate(0,-8)
+      shape('M-3.12 5H1L2 6.55C5.33 6.48 5.26 9.52 4.01 9.81Q-.15 10.65 -3.5 9.94Q-4.23 8.57 -3.12 5Z','#a54133')
+      flat('M.86 7.21Q3.89 6.38 4.01 8.58L.09 8.79Z','#ff8934')
+      line('M-3.25 9.3Q1.9 9.59 4.01 9.16',.75,gold)
+      c.restore()
+    }
+  }
+  night.actor=function(p,i,t,state){
+    const {active,walking,running,alarm,hurt,pose,recoil,landed,look,phase,charge,item}=state
+    const colors=palettes[i]
+    const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
+    const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
+    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
+    const panic=alarm||hurt||(!p.ground&&p.vy>320)
+    const rolling=pose&&!p.ground&&Math.abs(pose.spin)>3
+    const skidding=pose&&p.ground&&p.knocked
+    const kick=rolling?2.5*sin(2*pose.angle):0
+    const impact=pose?Math.max(landed,pose.squash):0
+    const stride=p.distance/14
+    const swing=walking?cos(stride*PI):0
+    const bounce=pose?0:walking?(running?2.3:1.5)*Math.abs(sin(stride*PI)):.36*sin(t*4+i)
+    const crouch=p.prep?1-p.prep.left/p.prep.ticks:0
+    const squash=pose?0:Math.max(landed,crouch)
+
+    c.save()
+    c.translate(p.x/2,p.y/2-10)
+    if(p.ground)dot(0,10,9.6,1.42,'#20152eba')
+    c.save()
+    if(pose){
+      // Compress along the ground even when landing upside down.
+      c.translate(0,impact*2)
+      c.scale(1+impact*.16,1-impact*.23)
+      c.rotate(pose.angle)
+    }else if(p.flip)c.rotate(-p.flip*2*PI*clamp((p.vy+Tide.jumps.flip[1])/750,0,1))
+    else if(!p.ground&&p.jumpKind==='forward')c.rotate(.23*p.dir)
+    else if(!p.ground&&p.jumpKind==='hop')c.rotate(-.27*p.dir)
+    else if(hurt&&!p.ground)c.rotate(p.vx<0?-.57:.57)
+    else if(p.knocked&&p.ground)c.rotate(-.32*Math.sign(p.vx))
+    c.scale(dir,1)
+
+    if(armed)equipment(p,item,aim,charge,recoil,colors)
+    boots(p,walking,stride,rolling,kick,colors[1])
+    const lean=running?2.4:walking?1:0
+    c.translate(recoil*(item===1?2:-3)-1.75*charge+lean,-bounce+2.8*squash+1.3*charge)
+    c.scale(1+squash*.21,1-squash*.32)
+    c.rotate(lean*.054)
+
+    let reach=9,height=4,wave=0
+    if(rolling){reach=12-kick;height=-2;wave=kick*2}
+    else if(skidding){reach=10;height=5}
+    else if(walking){reach=9+swing*(running?4:3);height=running?1:2;wave=swing*2}
+    else if(panic){reach=11;height=-5;wave=2.2*sin(t*26)}
+    else if(!p.ground){reach=11;height=-1;wave=2}
+    if(!armed){
+      joint(6,2,reach,height+wave,3.2,K)
+      joint(6,2,reach,height+wave,1.4,colors[1])
+      hand(reach,height+wave,colors)
+    }
+
+    const sway=.082*sin(t*5+i)-charge*.27-lean*.13-(rolling?pose.spin*dir*.032:0)
+    head(i,colors,sway,Math.max(impact,landed)*4,.12*sin(t*7)+lean*.09+charge*.16)
+    const blink=impact>.52||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
+    expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2])
+
+    const x=armed?-7:2-reach,y=height-wave
+    joint(-6,2,x,y,3.4,K)
+    joint(-6,2,x,y,1.6,colors[1])
+    hand(x,y,colors)
+    c.restore()
+    if(alarm&&!hurt){
+      c.translate(15*dir,-16)
+      shape('M-2 -5H2L1 1H-1Z',gold)
+      dot(0,4,1.5,1.5,gold,K,1)
+    }
+    c.restore()
+  }
 })()
 

@@ -3,6 +3,7 @@
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
   const {SHOTGUN,DYNAMITE,AIRSTRIKE,raid}=Tide
+  const {backdrop}=night
   const liveFrame=frame
   const solo=Tide.openingMatch
   // Sample shots use the live simulation and mouse charge curve on the opening island.
@@ -468,7 +469,10 @@
       print(label,x,y,shades[i][0])
       if(active||escaping){
         const clear=escaping&&outsideCharge(st)
-        const h=y-16+R(2*sin(t*5))
+        // The label shifts sideways for steep shots. Keep its arrow centred
+        // on the player, with clearance above the raised muzzle at full zoom.
+        const above=offset?Math.min(y-16,R(top+(p.y*.5-42)*scale)-11):y-16
+        const h=above+R(2*sin(t*5))
         const marker=centre
         for(let j=0;j<7;j++){
           rect(marker-7+j,h+j,15-2*j,2,K)
@@ -772,21 +776,32 @@
     voice.sense(st)
     const dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
     const camera=flightView(st,d,dx,dy)
-    // Keep the output surface fixed. Only visible terrain is sampled each frame.
+    // Sandwich the full-resolution cast between two pixel layers. The same
+    // camera applies to all three, including shake and high-flight pullback.
     g.clearRect(0,0,800,450)
+    backdrop.clearRect(0,0,800,450)
     night.weather(t,st.wind)
     const {scale,left,top}=camera
-    g.save();g.translate(left,top);g.scale(scale,scale)
-    g.drawImage(night.terrain.canvas,0,0,game.width/2,game.height/2)
-    g.drawImage(night.front.canvas,0,0)
-    g.restore()
+    backdrop.save();backdrop.translate(left,top);backdrop.scale(scale,scale)
+    backdrop.drawImage(night.terrain.canvas,0,0,game.width/2,game.height/2)
+    backdrop.drawImage(night.front.canvas,0,0)
+    backdrop.restore()
     const preview=dynamitePreview(st),charge=st.shots[0]
     if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
     else if(preview)dangerRing(preview,camera)
     g.save();g.translate(left,top);g.scale(scale,scale)
+    backdrop.save();backdrop.translate(left,top);backdrop.scale(scale,scale)
     if(st.crate)night.crateAt(st.crate.x/2,st.crate.y/2-10,t)
     explosions(d)
+    backdrop.restore()
+    night.target(g)
+    ctx.imageSmoothingEnabled=false
+    ctx.drawImage(backdrop.canvas,0,0,W,H)
+    ctx.save()
+    ctx.translate(2*left,2*top);ctx.scale(2*scale,2*scale)
+    ctx.lineCap=ctx.lineJoin='round'
     players(st,t,d)
+    ctx.restore()
     const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview)
     particles(d)
     if(flyover!==null){
@@ -837,7 +852,7 @@
     if(b&&b.item!==AIRSTRIKE&&b.y*scale/2+top<0)
       print('^ '+R(-top*2/scale-b.y),clamp(left+b.x*scale/2,25,775),34,Y,1,1)
     ui(st,t)
-    ctx.imageSmoothingEnabled=false;ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
+    ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
   }
   window.paintGame=function(t,d){
     const view=night.syncInput?.()||s
