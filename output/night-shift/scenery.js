@@ -3,10 +3,10 @@ const { W, H, clamp, rng, items, colors, maps } = Tide
 const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d')
 const night = (() => {
   const black='#120e21', cream='#fff5ca', sun='#ffdc57'
-  const make=(w=800,h=450)=>{
+  const make=(w=800,h=450,options)=>{
     const el=document.createElement('canvas')
     el.width=w;el.height=h
-    const g=el.getContext('2d')
+    const g=el.getContext('2d',options)
     g.imageSmoothingEnabled=false
     return g
   }
@@ -415,14 +415,17 @@ const night = (() => {
     }
     target(screen)
   }
-  const terrain=make(1600,900)
-  function patch({x,y,rx,ry,fill}){
+  // Only the destructible layer needs pixel reads for successive impacts.
+  const terrain=make(1600,900,{willReadFrequently:true})
+  function patch({x,y,rx,ry,fill},sampleCut){
     // Repaint only the touched pixels. Craters leave a singed rim.
     const {width:W,height:H}=terrain.canvas
     const lo=Math.max(0,Math.floor(x-rx)-10),top=Math.max(0,Math.floor(y-ry)-10)
     const w=Math.min(W-lo,Math.ceil(2*rx)+22),h=Math.min(H-top,Math.ceil(2*ry)+22)
     if(w<=0||h<=0)return
     const img=terrain.getImageData(lo,top,w,h)
+    // Share the existing readback before the crater erases its material.
+    if(sampleCut)sampleCut(img,x-lo,y-top)
     const pix=new Uint32Array(img.data.buffer)
     for(let j=0;j<h;j++)for(let i=0;i<w;i++){
       const dist=((lo+i-x)/rx)**2+((top+j-y)/ry)**2

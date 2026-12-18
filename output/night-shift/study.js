@@ -101,7 +101,12 @@
     copyIsland(island,clean)
   }
   function patch(st){
-    while(patched<st.changes.length)night.patch(st.changes[patched++])
+    while(patched<st.changes.length){
+      const cut=st.changes[patched++]
+      // Only fresh explosions sample terrain. Reconnects also patch older holes.
+      const blast=shocks.find(q=>q.cut&&q.age===0&&q.x===cut.x&&q.y===cut.y&&q.radius===cut.rx)
+      night.patch(cut,blast?.cut)
+    }
   }
   // A local replay stores a small set of drawing inputs. No second simulation and no game-state writes.
   function record(t,d,events){
@@ -189,7 +194,6 @@
           cy=Math.min(cy,game.height-450/zoom)
         }else clampCamera()
       }
-      patch(f.state)
       draw(f.state,f.t,f.d,f.events)
     }
     if(replay.pos===frames.length&&replay.time>frames[frames.length-1].at+.32)leaveReplay()
@@ -229,13 +233,12 @@
     }
     if(k==='chip'){
       const p=st.players[st.turn]
-      shocks.push({x,y,u:p.x/2,v:p.y/2-10,age:0,kind:k})
+      shocks.push({x,y,u:p.x/2,v:p.y/2-10,age:0,life:.16,kind:k})
       burst(x,y,16,[F,'#fff7a7','#ffae45','#963634'],116,50,472)
       if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='pop'){
-      shocks.push({x,y,r:v/2,age:0,kind:k})
-      burst(x,y,32,['#592137','#993c26','#d9612e','#ffd634','#fff7ca','#1d162b'],v*2.27,72,450)
+      shocks.push(night.blast(e,st,reduced))
       rattle=Math.max(rattle,v/19)
       if(followFlight)focus={x:e.x,y:e.y}
     }
@@ -262,12 +265,12 @@
     if(k==='rebound'&&!reduced)burst(x,y,7,['#ffdb86','#b35832','#fee8cd'],48,35,230)
     if(['blink','grow','bonus'].includes(k)){
       burst(x,y,21,k==='grow'?['#99e34a','#74bb46']:[F,'#63efff',Y],68,45,170)
-      if(k==='bonus')shocks.push({x,y,r:9,age:0,kind:k})
+      if(k==='bonus')shocks.push({x,y,age:0,life:.8,kind:k})
     }
   }
   function explosions(d){
     for(const q of shocks){
-      const {x,y,r,age}=q
+      const {x,y,age}=q
       if(q.kind==='chip'){
         if(age<.084){
           line(q.u,q.v,x,y,'#fff7a077',2)
@@ -276,29 +279,10 @@
         if(age<.16){cross(x,y,'#ff8c27',R(14-age*76));cross(x,y,'#fff9c7',R(8-age*46))}
       }
       else if(q.kind==='bonus')print('Resupply!',x,y-33-age*20,Y,1,1)
-      else {
-        const f=age/.43
-        for(let i=0;i<11;i++){
-          const a=i*PI*2/11+.2
-          const z=r*(.38+.67*f)*(1+.23*cos(i*9))
-          const u=x+z*cos(a),v=y+z*sin(a)-f*11
-          const h=R((1-f)*r*(.38+.15*sin(i*14)))
-          if(h<1)continue
-          if(f<.42)line(x,y,x+cos(a)*z*2.5,y+sin(a)*z*2.5,'#fff5b8',2)
-          disc(u,v,h+1,h+1,'#401632')
-          disc(u,v,h,h,f<.47?'#ec4421':'#726385')
-          disc(u,v-h*.25,h*.77,h*.74,f<.48?'#ff9923':'#b28995')
-          if(f<.62)disc(u,v-h*.42,h*.54,h*.5,Y)
-        }
-        if(f<.45){
-          const radius=r*(1-f*2)*.85
-          disc(x,y,radius+2,radius+2,Y)
-          disc(x,y,radius,radius,'#ffffed')
-        }
-      }
+      else q.draw()
       q.age+=d
     }
-    shocks=shocks.filter(q=>q.age<(q.kind==='bonus'?.8:.43))
+    shocks=shocks.filter(q=>q.age<q.life)
   }
   function particles(d){
     for(const e of sparks){
@@ -791,6 +775,7 @@
     const t=ms/1000
     if(st.n!==lastTurn){lastTurn=st.n;alarmAt=t-2}
     for(const e of events)react(e,st)
+    patch(st)
     voice.sense(st)
     const dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
     const camera=flightView(st,d,dx,dy)
@@ -893,7 +878,6 @@
     record(t,d,events)
     if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
     $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
-    patch(s)
     draw(view,t,d,events)
   }
   requestAnimationFrame(frame)
