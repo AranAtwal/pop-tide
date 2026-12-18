@@ -42,7 +42,7 @@
   let fold=false,activeGame,grounded=[],lastSerial=0,patched=0
   let sparks=[],hits=[],shocks=[],kick=0,rattle=0,step=0,alarmAt=-10,lastTurn=-1
   let capture=null,clip=null,replay=null,flyover=null
-  let smoke=[],pullback=0
+  let smoke=[],pullback=0,jolt=null
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   for(const [i,b] of buttons.entries()){
     const p=b.querySelector('canvas').getContext('2d')
@@ -82,7 +82,7 @@
     },{capture:true,passive:false})
   function resetVisuals(){
     sparks=[];hits=[];shocks=[];grounded=[];flyover=null;smoke=[];pullback=0;kick=0;rattle=0;step=0
-    lastTurn=-1;lastSerial=0;alarmAt=-10;patched=0
+    lastTurn=-1;lastSerial=0;alarmAt=-10;patched=0;jolt=null
   }
   const clean=[night.make(W,H),night.make()],live=[night.make(W,H),night.make()]
   const island=[night.terrain,night.front]
@@ -180,14 +180,15 @@
       if(!reduced){
         const st=f.state, p=st.players[st.turn], shots=st.shots
         const b=shots[Math.floor(shots.length/2)]
-        const hit=f.events.find(e=>e.k==='hurt'||e.k==='bump')
-        if(hit)replay.follow=hit.player
-        const victim=st.players[replay.follow]
-        const goal=b?.item===AIRSTRIKE?{x:b.x,y:Math.max(game.height/4,b.y)}:b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:victim||st.changes.at(-1)||p
+        followContacts(replay,st.players,f.events)
+        replay.zoom=st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
+        const hit=!b&&impactTarget(replay,st.players)
+        const goal=b?.item===AIRSTRIKE?{x:b.x,y:Math.max(game.height/4,b.y)}:
+          b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:hit||st.players[replay.player]||st.changes.at(-1)||p
         const amount=1-Math.exp(-f.d*6)
-        const targetZoom=st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
+        const targetZoom=hit?Math.max(fitZoom(),hit.scale):replay.zoom
         zoom+=(targetZoom-zoom)*amount
-        cx+=(goal.x-cx)*amount;cy+=(goal.y-45-cy)*amount
+        cx+=(goal.x-cx)*amount;cy+=(goal.y-(hit?0:45)-cy)*amount
         // A replay follows the shell into the sky, above the terrain texture.
         if(b?.item<2){
           cx=clamp(cx,800/zoom,game.width-800/zoom)
@@ -216,6 +217,10 @@
     voice.event({...e,weight,hurt},st)
     // Older room servers can send a bump without a contact normal.
     if(reduced||!surface||e.nx==null||e.ny==null)return
+    // One directional kick per hard contact, even when two actors react.
+    if(weight>.58&&(!jolt||jolt.age>.06||weight>jolt.weight)){
+      jolt={nx:e.nx,ny:e.ny,weight,age:0}
+    }
     function reactBody(i,sign){
       if(!st.players[i]?.hp)return
       const rec=grounded[i]??={step:0}
@@ -229,7 +234,6 @@
   function react(e,st,events){
     const {k,v,player}=e,x=e.x/2,y=e.y/2
     if(k==='bump'||k==='rebound'){
-      if(k==='bump'&&followFlight)focus={x:e.x,y:e.y}
       contact(e,st,events)
       return
     }
@@ -260,12 +264,10 @@
       const p=st.players[st.turn]
       shocks.push({x,y,u:p.x/2,v:p.y/2-10,age:0,life:.16,kind:k})
       burst(x,y,16,[F,'#fff7a7','#ffae45','#963634'],116,50,472)
-      if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='pop'){
       shocks.push(night.blast(e,st,reduced))
       rattle=Math.max(rattle,v/19)
-      if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='hurt'){
       const old=!e.fall&&hits.find(a=>a.id===player&&!a.fall&&a.age<.4)
@@ -275,7 +277,6 @@
     }
     if(k==='splash'){
       burst(x,y,30,['#59e6ff','#ddeeff','#fff','#3492da'],103,80,414)
-      if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
     if(['blink','grow','bonus'].includes(k)){
@@ -629,7 +630,7 @@
     print(hint,400,431,F,1)
   }
   function mapGuide(st){
-    if(game.width===W||st.phase!=='aim'||st.power||replay)return
+    if(game.width===W||st.phase!=='aim'||st.power||replay||followFlight?.returning)return
     if(zoom===fitZoom()){
       print('Scroll to zoom  /  Right-drag to pan  /  F full map',790,38,'#9df9ff',1,0,1)
       return
@@ -817,7 +818,16 @@
     for(const e of events)react(e,st,events)
     patch(st)
     voice.sense(st)
-    const dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
+    let dx=reduced?0:R(rattle*(Math.random()-.5)),dy=reduced?0:R(rattle*(Math.random()-.5))
+    if(jolt){
+      const f=jolt.age/.155
+      const push=(jolt.weight-.58)*10*cos(f*PI*2)*(1-f)**2
+      if((replay||(followFlight&&!manualView&&!drag))&&st.phase!=='aim'){
+        dx+=R(jolt.nx*push);dy+=R(jolt.ny*push)
+      }
+      jolt.age+=d
+      if(jolt.age>=.155)jolt=null
+    }
     const camera=flightView(st,d,dx,dy)
     // Sandwich the full-resolution cast between two pixel layers. The same
     // camera applies to all three, including shake and high-flight pullback.
@@ -906,7 +916,6 @@
     ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
   }
   window.paintGame=function(t,d){
-    const view=night.syncInput?.()||s
     if(activeGame!==game){
       activeGame=game;capture=null;clip=s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
       // A rejoining client receives old impacts in the first snapshot.
@@ -915,6 +924,8 @@
     }
     const events=s.events.filter(e=>e.id>lastSerial)
     lastSerial=s.serial
+    trackCamera(d,events,reduced)
+    const view=night.syncInput?.()||s
     record(t,d,events)
     if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
     $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
