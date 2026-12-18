@@ -1,6 +1,6 @@
 // All sounds are made locally, including the non-verbal character calls.
 night.voice = (() => {
-  let bus,noise,previous=-1,phase='',fuse=-1,tick=-1
+  let bus,noise,previous=-1,phase='',fuse=-1,tick=-1,direction=0
   function boot(){
     if(!sound||muted)return false
     if(bus)return true
@@ -103,8 +103,10 @@ night.voice = (() => {
   }
   function sense(st){
     if(!boot())return
-    if(st.n!==previous||phase!==st.phase){previous=st.n;phase=st.phase;tick=fuse=-1}
-    const step=Math.floor(st.power*14)
+    if(st.n!==previous||phase!==st.phase){previous=st.n;phase=st.phase;tick=fuse=-1;direction=0}
+    // A frame may straddle 100%. Still play the highest note at the reversal.
+    const step=direction===1&&st.chargeDir===-1?14:Math.floor((st.power||0)*14)
+    direction=st.chargeDir
     if(step>0&&step!==tick)note('triangle',195+step*28,215+step*28,.095,.056)
     tick=step
     const b=st.shots[0]

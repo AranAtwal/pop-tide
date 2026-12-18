@@ -78,6 +78,7 @@ async function test() {
     await a.click('#begin')
     for (const p of [a,b]) {
       await p.waitForFunction(() => ready && round === 1)
+      assert(await p.evaluate(()=>s.stamina===Tide.maxStamina))
       assert.deepEqual(await p.evaluate(()=>[s.map,game.width,game.height,zoom]),
         map==='3' ? [3,3200,1800,.5] : [0,1600,900,1])
     }
@@ -95,6 +96,13 @@ async function test() {
       await a.keyboard.press(key)
       await b.waitForFunction(i => s.item === i, Number(key)-1)
     }
+    // Some Aurora seeds put the left-hand planting spot over a steep lip.
+    // Walk onto the shelf first, and check that planting preserves this cost.
+    await a.keyboard.down('d')
+    await b.waitForFunction(()=>s.stamina<Tide.maxStamina-20)
+    await a.keyboard.up('d')
+    await b.waitForFunction(()=>!s.move)
+    const beforePlant = await b.evaluate(()=>s.stamina)
     // Test both directions before a rocket can remove the planting surface.
     await Promise.all([a,b].map(observeRing))
     await a.keyboard.press('6')
@@ -106,17 +114,33 @@ async function test() {
     await checkRing([a,b],-1)
     await a.mouse.click(80,320)
     await checkRing([a,b],-1,true)
+    assert.equal(await a.evaluate(()=>s.stamina),beforePlant)
     await a.keyboard.down('d')
     await Promise.all([a,b].map(page=>
       page.waitForFunction(()=>window.ringDots?.[0]?.[2]==='#80ffab',null,{timeout:5000})))
     await a.keyboard.up('d')
+    for (const page of [a,b]) {
+      assert(await page.evaluate(n=>s.stamina>0 && s.stamina<n,beforePlant))
+    }
     await b.waitForFunction(()=>myTurn() && window.ringDots?.length===0,null,{timeout:6000})
     console.log('Matching dynamite rings on both sides, through planting and detonation')
+    assert(await b.evaluate(()=>s.stamina===Tide.maxStamina))
+    await b.keyboard.press('Space')
+    await Promise.all([a,b].map(page=>page.waitForFunction(()=>
+      who().ground && Tide.jumpsLeft(s.stamina)===2)))
+    await b.keyboard.down('a')
+    await a.waitForFunction(()=>s.stamina<Tide.maxStamina-Tide.jumpCost-12)
+    await b.keyboard.up('a')
+    await a.waitForFunction(()=>!s.move)
+    const remaining = await a.evaluate(()=>s.stamina)
     await b.reload()
     await b.waitForFunction(() => ready && myTurn() && seat === 1)
+    assert.equal(await b.evaluate(()=>s.stamina),remaining)
     assert.deepEqual(await b.evaluate(()=>s.changes), await a.evaluate(()=>s.changes))
     await b.keyboard.press('p')
     await a.waitForFunction(()=>myTurn())
+    assert(await a.evaluate(()=>s.stamina===Tide.maxStamina))
+    console.log('Retreat spent stamina, rejoining preserved it and the next turn refilled it')
     const foot = await a.evaluate(()=>{
       const box=canvas.getBoundingClientRect()
       return [box.x+who().x/game.width*box.width,box.y+(who().y+50)/game.height*box.height]
@@ -127,6 +151,24 @@ async function test() {
     }
     await b.waitForFunction(() => myTurn() || s.over,null,{timeout:15000})
     console.log('Rocket rebound and turn synced')
+    if (await b.evaluate(()=>myTurn())) {
+      // The grenade stays in the guest's hand through the peak.
+      await b.keyboard.press('2')
+      await b.waitForFunction(()=>s.item===1)
+      const before = await b.evaluate(()=>who().ammo[1])
+      await b.mouse.move(540,150)
+      await b.mouse.down()
+      await Promise.all([a,b].map(page=>page.waitForFunction(n=>
+        s.chargeDir===-1 && s.power<.96 && !s.shots.length && who().ammo[1]===n,before)))
+      await b.mouse.up()
+      const powers = await Promise.all([a,b].map(async page=>{
+        await page.waitForFunction(n=>s.players[1].ammo[1]===n-1,before)
+        return page.evaluate(()=>s.players[1].lastPower[1])
+      }))
+      assert.equal(powers[0],powers[1])
+      assert(powers[0]>=.30 && powers[0]<1)
+      console.log('Both clients saw the reversal and the same grenade release power')
+    }
     await a.close()
     await b.waitForFunction(()=>host)
     assert.deepEqual(errors,[])

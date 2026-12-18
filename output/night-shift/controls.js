@@ -13,6 +13,26 @@
   let tracking = false
   let pointerGame, pointerTurn
   let lastSide = 0
+  let meter = null
+
+  // Show the local hold immediately. The server still decides launch power.
+  function chargeView() {
+    if (!meter) return s
+    if (!online || !myTurn() || meter.game !== game || meter.turn !== s.n ||
+        meter.item !== s.item || (!held && !s.power)) {
+      meter = null
+      return s
+    }
+    if (held) {
+      const elapsed = Math.floor((performance.now() - meter.start) / (Tide.dt * 1000))
+      while (meter.ticks < elapsed) {
+        Tide.advanceCharge(meter)
+        meter.ticks++
+      }
+      meter.practice = keys.has('ShiftLeft') || keys.has('ShiftRight')
+    }
+    return {...s, power:meter.power, chargeDir:meter.chargeDir, practice:meter.practice}
+  }
 
   // A second direction takes priority immediately, including during escape.
   // Releasing it resumes the direction that is still held.
@@ -48,6 +68,7 @@
       if (retreating()) movement()
     }
     if (tracking && myTurn() && !drag && canAim() && !s.move && !s.tilt) point()
+    return chargeView()
   }
   canvas.onpointermove = e => {
     if (drag) pan(e)
@@ -75,6 +96,10 @@
       return
     }
     aimAtCursor(e)
+    if (online) {
+      meter = {game,turn:s.n,item:s.item,start:performance.now(),ticks:0,practice:e.shiftKey}
+      Tide.beginCharge(meter,!e.shiftKey)
+    }
     cmd('charge', e.shiftKey ? 'precision' : 'mouse')
     held = online || !!s.power
     if (held) {
@@ -135,8 +160,9 @@
       <tr><td>Backflip</td><td>S</td></tr>
       <tr><td>Aim</td><td>Move the mouse</td></tr>
       <tr><td>Fire</td><td>Left click</td></tr></table>
+      <p><strong>Stamina</strong> &nbsp; Each turn gives you eight seconds of walking or three jumps. Walking drains the bar as you move. A jump or backflip costs one full section. Aiming and firing are free. Save stamina for your retreat.</p>
       <p>Hold A or D as you jump to travel left or right. Your path is set at takeoff. During retreat you run automatically with A or D. At a drop, jump or press the direction again to step off.</p>
-      <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Click for a short shot or hold and release for more power. Full power fires automatically. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
+      <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Tap for a short shot. Hold left click to cycle power up and down. Release to fire on either pass. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
       <p>Rockets follow the wind and explode on contact. Grenades bounce for three seconds. You can move for up to two seconds after firing.</p>
       <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either. Crates refill grenades and Blink.</p>
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>

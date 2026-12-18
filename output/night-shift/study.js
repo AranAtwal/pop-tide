@@ -112,10 +112,10 @@
     if(s.n!==capture.turn||capture.elapsed>11||s.phase==='end'){
       clip=capture;capture=null;return
     }
-    const {players,turn,phase,n,move,clock,tide,seed,map,shots,item,retreat,changes,wind,crate,result,lost,turnDamage}=s
+    const {players,turn,phase,n,move,clock,stamina,tide,seed,map,shots,item,retreat,changes,wind,crate,result,lost,turnDamage}=s
     capture.elapsed+=d
     capture.frames.push({t,at:capture.elapsed,d,events,state:{
-      players:players.map(p=>({...p})),n,turn,phase,move,clock,tide,seed,map,shots:shots.map(q=>({...q})),
+      players:players.map(p=>({...p})),n,turn,phase,move,clock,stamina,tide,seed,map,shots:shots.map(q=>({...q})),
       item,retreat,secondShell:s.secondShell,changes:changes.slice(),wind,crate:crate&&{...crate},result,lost:lost.slice(),turnDamage
     }})
     // A replay is already useful once the impact is visible. Keep recording
@@ -391,17 +391,33 @@
       }
     }
     const a=p.angle*PI/180,x=p.x/2,y=p.y/2-10
-    if(s.power){
-      const size=1/Math.min(1,zoom)
-      g.save();g.scale(size,size)
-      const left=clamp(x/size-36,2,game.width/2/size-75)
-      const top=y/size+16
-      rect(left,top,73,8,K)
-      for(let j=0;j<17;j++)rect(left+3+4*j,top+2,3,4,j/17<s.power?j>13?'#ff4939':j>9?Y:'#84eb5d':'#5c4a5f')
-      if(p.last)rect(left+2+68*p.last,top,1,8,F)
-      g.restore()
-    }
     return {x:x+cos(a)*p.dir*63,y:y-sin(a)*63}
+  }
+  function chargeMeter(st,{scale,left,top},sight){
+    const p=st.players[st.turn],rising=st.chargeDir>0
+    const x=clamp(R(left+p.x*.5*scale)-57,3,683)
+    const feet=R(top+p.y*.5*scale)
+    const overlaps=y=>sight&&Math.abs(sight[0]-x-57)<66&&Math.abs(sight[1]-y-9)<19
+    // Stay below the reticle when aiming down, or above the name at the bottom edge.
+    let y=Math.max(33,feet+7)
+    if(overlaps(y))y=sight[1]+11
+    if(y>369){
+      y=clamp(feet-57-R(36*scale),33,369)
+      if(overlaps(y))y=sight[1]-29
+    }
+    plate(x,y,114,19)
+    const bar=x+15,width=68,fill=R(st.power*width)
+    rect(bar-1,y+5,width+2,9,K)
+    rect(bar,y+6,width,6,'#50435d')
+    rect(bar,y+6,fill,6,'#a3f441')
+    if(fill>40)rect(bar+40,y+6,fill-40,6,Y)
+    if(fill>56)rect(bar+56,y+6,fill-56,6,'#ff6246')
+    for(let i=3;i<width;i+=4)rect(bar+i,y+6,1,6,'#16132c88')
+    rect(bar+fill-1,y+5,1,8,F)
+    if(p.last)rect(bar+R((width-1)*p.last),y+4,1,11,Y)
+    const ink=rising?Y:'#80f9ff'
+    for(let i=0;i<4;i++)rect(x+6+(rising?i:3-i),y+6+i,2,7-2*i,ink)
+    print(R(st.power*100)+'%',x+110,y+10,F,1,0,1)
   }
   // Draw on the screen pixel grid so zooming never magnifies the crosshair.
   function reticle(at,{scale,left,top},charging){
@@ -553,18 +569,19 @@
     const clear=outsideCharge(st)
     const color=clear?safeGreen:charge?dangerRed:Y
     const status=clear?'OUT OF RANGE':charge?'IN BLAST RANGE':'RETREAT'
-    const hint=p.edge
-      ? !clear&&charge?'Edge! Hold '+(p.edge<0?'D':'A')+' to turn back':'Edge  /  Jump or press '+(p.edge<0?'A':'D')+' again to drop'
-      : 'A/D run  /  W or Space jump  /  S flip'
+    const jumps=Tide.jumpsLeft(st.stamina)
+    const hint=!st.stamina?'Out of stamina':p.edge
+      ? !clear&&charge?'Edge! Hold '+(p.edge<0?'D':'A')+' to turn back':'Edge  /  Press '+(p.edge<0?'A':'D')+' again to drop'
+      : jumps?'A/D run  /  W or Space jump  /  S flip':'A/D run  /  Not enough stamina to jump'
     return {status,color,hint}
   }
+  const retreatTime=st=>(Math.ceil(st.retreat*10-1e-8)/10).toFixed(1)+'s'
   function escapeHud(st){
     const {status,color,hint}=escapeInfo(st)
     const duration=st.item===DYNAMITE?Tide.weapons[DYNAMITE].fuse:2
-    const remaining=Math.ceil(st.retreat*10-1e-8)/10
     plate(258,400,284,41)
     print(status,267,411,color,1,1,0)
-    print(remaining.toFixed(1)+'s',533,411,F,1,1,1)
+    print(retreatTime(st),533,411,F,1,1,1)
     rect(267,418,266,4,'#534564')
     rect(267,418,266*st.retreat/duration,4,color)
     print(hint,400,431,F,1)
@@ -599,6 +616,27 @@
     print(R(zoom*100)+'%',x,y+h+9,'#9df9ff',1,0,0)
     print('F full map',x+w,y+h+9,F,1,0,1)
   }
+  function staminaBar(remaining){
+    const jumps=Tide.jumpsLeft(remaining)
+    const ink=jumps?'#65f6da':remaining?Y:'#ff7959'
+    const label=jumps?jumps+(jumps===1?' jump':' jumps'):remaining?'Walk only':'Empty'
+    rect(17,421,158,1,'#494063')
+    print('STAMINA',17,430,F,1,0,0)
+    for(let i=0;i<3;i++){
+      const x=61+i*21
+      const part=remaining/Tide.jumpCost-i
+      // Only a full section guarantees another jump. Keep the last step visible.
+      const fill=i<jumps?19:part>1e-8?clamp(Math.floor(part*19),1,18):0
+      rect(x-1,425,21,9,K)
+      rect(x,426,19,7,'#49415b')
+      if(fill){
+        rect(x,426,fill,7,jumps?'#167b83':'#a8552a')
+        rect(x,426,fill,5,ink)
+        rect(x,426,fill,1,jumps?'#cefff3':'#fff4bb')
+      }
+    }
+    print(label,175,430,ink,1,0,1)
+  }
   function ui(st,t){
     mapGuide(st)
     const p=st.players[st.turn],aiming=st.phase==='aim',color=shades[st.turn][0]
@@ -606,19 +644,20 @@
     const meter=aiming?st.power:p.last
     const power=Math.round(100*(meter||0))+'%'
     const wind=st.wind
-    plate(10,403,173,38)
-    rect(49,409,1,26,'#494063')
+    plate(10,389,173,52)
+    rect(49,395,1,24,'#494063')
     const escaping=st.retreat>0&&!p.bot
-    if(escaping)print('RUN',30,422,Y,1,1)
-    else print(Math.max(0,Math.ceil(st.clock)),30,422,st.clock<6?'#ff584a':Y,2)
-    print(p.name+(p.bot?' / CPU':''),56,415,color,1,1,0)
-    print('TURN '+(st.n+1),175,415,F,1,0,1)
-    print(st.item<2?Math.round(p.angle)+'°  '+power:items[st.item][0],56,429,F,1,0,0)
+    if(escaping)print(st.stamina?'RUN':retreatTime(st),30,407,Y,1,1)
+    else print(Math.max(0,Math.ceil(st.clock)),30,407,st.clock<6?'#ff584a':Y,2)
+    print(p.name+(p.bot?' / CPU':''),56,401,color,1,1,0)
+    print('TURN '+(st.n+1),175,401,F,1,0,1)
+    print(st.item<2?Math.round(p.angle)+'°  '+power:items[st.item][0],56,414,F,1,0,0)
     if(st.item<2){
-      rect(113,425,62,7,K);rect(114,426,60,4,'#49415b')
-      if(meter)rect(114,426,60*meter,4,meter>.9?'#ff5141':'#a3f441')
-      if(p.last)rect(114+59*p.last,424,1,9,Y)
+      rect(113,410,62,7,K);rect(114,411,60,4,'#49415b')
+      if(meter)rect(114,411,60*meter,4,meter>.9?'#ff5141':'#a3f441')
+      if(p.last)rect(114+59*p.last,409,1,9,Y)
     }
+    staminaBar(st.stamina)
     plate(650,403,140,38)
     print('WIND',660,415,F,1,0,0)
     print((wind<0?'< ':'')+Math.abs(wind)+(wind>0?' >':''),742,415,Y,1,1)
@@ -644,12 +683,15 @@
       ][st.item]
       const note=st.secondShell?title:tip||(st.practice&&st.item<2?'Practice aim':title)
       print(note,400,fold?423:397,Y,1,1)
-      const hint=st.power?'Release to fire  /  Esc to cancel':
+      const hint=st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
+        !st.stamina&&st.item===DYNAMITE?'No stamina to retreat  /  Click to plant anyway':
+        !st.stamina?'Out of stamina  /  Aim and fire or press P to pass':
         st.item===SHOTGUN?(st.secondShell?'Aim again and click for your second shot':'Click to fire  /  Aim again after the pump'):
-        st.item===DYNAMITE?'Click either side to plant  /  Hold A or D to run clear':
+        st.item===DYNAMITE?'Save stamina to retreat  /  Click to plant  /  A or D to run':
         st.item===AIRSTRIKE?'Click to bomb the marked strip  /  Cover blocks the bombs':
         st.item>=2?'Left click to place':
-        'A/D walk  /  W or Space jump  /  S flip  /  Mouse aim  /  Left click to fire'
+        !Tide.jumpsLeft(st.stamina)?'A/D walk  /  Not enough stamina to jump  /  Hold left click to charge':
+        'A/D walk  /  W or Space jump  /  S flip  /  Mouse aim  /  Hold left click to charge'
       print(hint,12,17,F,1,0,0)
     }else{
       const next=game.nextSeat()
@@ -780,6 +822,7 @@
     }
     const sight=target&&reticle(target,camera,st.power)
     tagSet(st,t,preview,camera,sight)
+    if(st.power)chargeMeter(st,camera,sight)
     if(st.item===DYNAMITE&&(preview||charge))dynamiteTimer(st,preview||charge,camera)
     for(const q of hits){
       const p=st.players[q.id]
@@ -797,7 +840,7 @@
     ctx.imageSmoothingEnabled=false;ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
   }
   window.paintGame=function(t,d){
-    night.syncInput?.()
+    const view=night.syncInput?.()||s
     if(activeGame!==game){
       activeGame=game;capture=null;clip=s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
       $('review').textContent=clip?.example?'Watch shot  [R]':'Replay  [R]'
@@ -808,7 +851,7 @@
     if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
     $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     patch(s)
-    draw(s,t,d,events)
+    draw(view,t,d,events)
   }
   requestAnimationFrame(frame)
 })()

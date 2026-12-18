@@ -16,6 +16,33 @@ const Tide = (() => {
     : { width: W, height: H, sea }
   const openingMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6
+  // Keep the original 188 ticks to full power and the 65.525% opening
+  // practice shot at tick 117. Run the same exponential curve backwards.
+  const chargeTicks = 188, chargeCurve = 0.957606255
+  function chargePower(tick, mouse) {
+    const floor = mouse ? 0.30 : 0.08
+    return floor + (1 - floor) * (Math.expm1(chargeCurve * tick / chargeTicks) / Math.expm1(chargeCurve))
+  }
+  function beginCharge(st, mouse) {
+    st.mouseCharge = mouse
+    st.chargeTick = 0
+    st.chargeDir = 1
+    st.power = chargePower(0, mouse)
+  }
+  function advanceCharge(st) {
+    // Shift changes the rate mid-sweep without moving the release point.
+    const duration = st.practice ? (st.mouseCharge ? 301 : 395) : chargeTicks
+    st.chargeTick += st.chargeDir * chargeTicks / duration
+    if (st.chargeTick >= chargeTicks - 1e-8) {
+      st.chargeTick = chargeTicks
+      st.chargeDir = -1
+    } else if (st.chargeTick <= 1e-8) {
+      st.chargeTick = 0
+      st.chargeDir = 1
+    }
+    st.power = chargePower(st.chargeTick, st.mouseCharge)
+  }
+  const botPowers = Array.from({length: chargeTicks + 1}, (_, i) => chargePower(i, false))
   const items = [
     ['Rocket Launcher', 'Explodes on impact. Wind bends the shot.'],
     ['Grenade', 'Bounces for 3 seconds. Ignores wind.'],
@@ -119,6 +146,12 @@ const Tide = (() => {
   }
   // Positioning and retreat share the same ground speed.
   const gait = { walk: 64, step: 4, turnTicks: 10, recoverTicks: 6, tapTicks: 23, quickTicks: 7 }
+  // Remaining stamina is measured in world pixels of walking, shared across a turn.
+  const maxStamina = 8 * gait.walk
+  const jumpCost = maxStamina / 3
+  // Eliminate rounding noise where repeated fractional footsteps meet a jump boundary.
+  const staminaEpsilon = 1e-7
+  const jumpsLeft = stamina => Math.floor((stamina + staminaEpsilon) / jumpCost)
   // Weapon knockback and the collisions it causes share these energy losses.
   const impact = { floor: 0.38, wall: 0.48, body: 0.6, glide: 0.82, friction: 0.34, stop: 12 }
   const bodyDiameter = 36
@@ -192,6 +225,7 @@ const Tide = (() => {
       wind: 18,
       tide: sea,
       clock: time,
+      stamina: maxStamina,
       started: false,
       shots: [],
       result: '',
@@ -203,6 +237,8 @@ const Tide = (() => {
       tilt: 0,
       tiltAge: 0,
       power: 0,
+      chargeTick: 0,
+      chargeDir: 0,
       move: 0,
       delay: 0,
       age: 0,
@@ -223,6 +259,9 @@ const Tide = (() => {
       if (s.events.length > 30) s.events.shift()
     }
     const active = () => players[s.turn]
+    function clearCharge() {
+      s.power = s.chargeTick = s.chargeDir = 0
+    }
     function settle(delay = 1) {
       clearSteps(active())
       s.phase = 'settle'
@@ -232,7 +271,7 @@ const Tide = (() => {
       s.retreat = 0
       s.delay = delay
       s.move = 0
-      s.power = 0
+      clearCharge()
     }
     function placement(x, y, item) {
       if (item === AIRSTRIKE) {
@@ -275,8 +314,15 @@ const Tide = (() => {
       p.crossEdge = false
       p.walking = false
     }
+    function spendStamina(cost) {
+      s.stamina -= cost
+      if (s.stamina < staminaEpsilon) {
+        s.stamina = 0
+        s.move = 0
+      }
+    }
     function prepare(p, key) {
-      if (s.power) return
+      if (s.power || !jumpsLeft(s.stamina)) return
       if (p.prep) {
         // Commit on the second tap or when the initial crouch completes.
         if (key === p.prep.key && key === 'enter') p.prep.kind = 'hop'
@@ -300,6 +346,8 @@ const Tide = (() => {
     }
     function jump(p, kind) {
       clearSteps(p)
+      // Pay once on takeoff, never while queued, crouching or in flight.
+      spendStamina(jumpCost)
       p.takeoff = p.y
       p.jumpKind = kind
       p.stride = jumps[kind][0] * p.dir
@@ -322,7 +370,7 @@ const Tide = (() => {
       const p = active()
       if (type === 'move') {
         const previous = s.move
-        s.move = s.power ? 0 : a
+        s.move = s.power || !s.stamina ? 0 : a
         if (s.move && p.ground) {
           // A direction pressed during the crouch counts even when the jump
           // key arrived first. Once airborne, the original trajectory stands.
@@ -367,10 +415,9 @@ const Tide = (() => {
         s.started = true
         // A tap should clear the thrower's immediate blast zone on open ground.
         // Precision shots retain the low end for deliberate drops and bank shots.
-        s.mouseCharge = a === 'mouse'
-        s.power = s.mouseCharge ? 0.30 : 0.08
+        beginCharge(s, a === 'mouse')
       }
-      if (type === 'cancel') s.power = 0
+      if (type === 'cancel') clearCharge()
       if (type === 'fire' && p.ground && !p.prep && (s.power || s.item === SHOTGUN)) fire()
       if (type === 'pass') {
         s.result = 'PASS'
@@ -424,7 +471,8 @@ const Tide = (() => {
     }
     function beginFlight(p, retreat, x = p.x, y = p.y) {
       clearSteps(p)
-      s.move = s.tilt = s.power = 0
+      s.move = s.tilt = 0
+      clearCharge()
       s.started = true
       s.phase = 'fly'
       s.practice = false
@@ -761,19 +809,20 @@ const Tide = (() => {
       if (p.pivot) p.pivot--
       if (p.prep && control && !p.recovery && --p.prep.left <= 0) jump(p, p.prep.kind)
       // Airborne input can request a walk after landing but never steers the arc.
-      let moving = control && p.ground && !p.prep && !p.recovery && !p.pivot ? s.move : 0
+      let moving = control && s.stamina && p.ground && !p.prep && !p.recovery && !p.pivot ? s.move : 0
+      const speed = Math.min(gait.walk, s.stamina / dt)
       if (moving) p.dir = moving
       // Catch a held run at a drop. A second press walks off deliberately.
       // Never catch a jumping, falling or knocked-back player.
       if (moving && canRetreat() && !p.vx && !p.crossEdge) {
-        const next = p.x + moving * gait.walk * dt
+        const next = p.x + moving * speed * dt
         if (!supported(next, p.y, gait.step) && !supported(next + 2 * moving, p.y, 12)) {
           p.edge = moving
           moving = 0
         }
       }
       if (p.ground && p.knocked) slide(p)
-      if (p.ground) p.stride = moving * gait.walk
+      if (p.ground) p.stride = moving * speed
       const before = p.x
       const dx = (p.stride + p.vx) * dt
       // Sweep fast knockback through thin walls one terrain pixel at a time.
@@ -798,7 +847,12 @@ const Tide = (() => {
         }
       }
       p.walking = !!moving && p.x !== before
-      if (p.walking) p.distance += Math.abs(p.x - before)
+      if (p.walking) {
+        // Only actual footsteps count. A blocked step, fall or impulse is free.
+        const walked = Math.min(Math.abs(p.x - before), Math.abs(p.stride) * dt)
+        p.distance += walked
+        spendStamina(walked)
+      }
       if (!p.ground) p.vx *= 0.997
       else if (!p.knocked) p.vx *= 0.9
       p.vy += g * dt
@@ -917,6 +971,7 @@ const Tide = (() => {
       s.tideLosses = 0
       s.phase = 'aim'
       s.clock = time
+      s.stamina = maxStamina
       s.started = true
       s.age = 0
       s.item = 0
@@ -937,7 +992,7 @@ const Tide = (() => {
       return true
     }
     function platform(p) {
-      if (!p.ammo[3] || !headClear(p.x, p.y, 224)) return null
+      if (!p.ammo[3] || !jumpsLeft(s.stamina) || !headClear(p.x, p.y, 224)) return null
       const low = s.tide - p.y < 150
       const rim = [-65, 65].every((dx) => solid(p.x + dx, p.y - 46))
       if (!low && !rim) return null
@@ -956,7 +1011,7 @@ const Tide = (() => {
       const others = opponents()
       for (const dir of [1, -1]) {
         let y = p.y
-        for (let d = 0; d <= 84; d += 3) {
+        for (let d = 0; d <= Math.min(84, s.stamina); d += 3) {
           const x = p.x + dir * d
           if (x < 36 || x >= W - 36) break
           let next = y - 5
@@ -971,7 +1026,7 @@ const Tide = (() => {
           if (near) {
             const gap = Math.abs(near.x - x)
             const canPlant = p.ammo[DYNAMITE] && gap > 40 && gap < 80 &&
-              Math.abs(near.y - y) < 45 && retreatPath({ x, y }, Math.sign(x - near.x))
+              Math.abs(near.y - y) < 45 && retreatPath({ x, y }, Math.sign(x - near.x), s.stamina - d)
             score += canPlant ? 80 - Math.abs(gap - 54) : -68
           }
           if (s.crate && Math.abs(x - s.crate.x) < 24 && Math.abs(s.crate.y - y) < 220) score += 90
@@ -1006,7 +1061,8 @@ const Tide = (() => {
     }
 
     // A bot may plant only if it can walk out of the blast without jumping.
-    function retreatPath(p, dir) {
+    function retreatPath(p, dir, remaining = s.stamina) {
+      if (remaining < 176) return false
       let y = p.y
       for (let d = 2; d <= 176; d += 2) {
         const x = p.x + d * dir
@@ -1107,8 +1163,8 @@ const Tide = (() => {
     }
     function onChargeTick(choice) {
       if (choice.item >= SHOTGUN) return choice
-      const step = dt * 0.59
-      const power = Math.min(1, 0.08 + step * Math.ceil((choice.power - 0.08) / step))
+      // Evaluate a power the bot can actually release on the rising sweep.
+      const power = botPowers.find(value => value >= choice.power) ?? 1
       return { ...choice, power }
     }
     function planThrow(p) {
@@ -1213,16 +1269,7 @@ const Tide = (() => {
           s.age += dt
         }
         if (active().bot) computer(active())
-        if (s.power) {
-          // After 110 ticks the tap-friendly ramp rejoins the existing charge curve.
-          const rate = s.mouseCharge && s.power < 0.62 ? 0.35 : 0.59
-          s.power = Math.min(1, s.power + dt * (s.practice ? 0.28 : rate))
-          if (s.power === 1) {
-            fire()
-            plan = null
-            return
-          }
-        }
+        if (s.power) advanceCharge(s)
         if (s.clock <= 0) {
           s.result = 'TIME UP'
           settle(0.5)
@@ -1269,6 +1316,6 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, openingMatch, gait, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp }
+  return { make, openingMatch, gait, maxStamina, jumpCost, jumpsLeft, jumps, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide
