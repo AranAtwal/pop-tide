@@ -519,6 +519,8 @@ function roomForm(id) {
       '</button></div>',
   )
   $('join').onclick = () => {
+    // Guests can hear the opening shot before they get a turn of their own.
+    audioStart()
     room = id
     connectedName = $('name').value
     if (!id) roomOpts = { map: +$('map').value, time: +$('time').value }

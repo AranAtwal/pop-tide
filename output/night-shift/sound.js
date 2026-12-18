@@ -1,35 +1,141 @@
 // All sounds are made locally, including the non-verbal character calls.
 night.voice = (() => {
-  let bus,noise,previous=-1,phase='',fuse=-1,tick=-1,direction=0
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE}=Tide
+  let bus,noise,reflections,previous=-1,phase='',fuse=-1,tick=-1,direction=0,lastDrop=-1
+  let flight=null
   function boot(){
     if(!sound||muted)return false
     if(bus)return true
     bus=sound.createDynamicsCompressor()
     bus.threshold.value=-19;bus.ratio.value=5
-    bus.connect(masterGain)
+    // Leave headroom for simultaneous bombs, voices and the turn chime.
+    bus.attack.value=.001
+    const trim=sound.createGain()
+    trim.gain.value=.76
+    bus.connect(trim).connect(masterGain)
     noise=sound.createBuffer(1,sound.sampleRate,sound.sampleRate)
     const data=noise.getChannelData(0)
     for(let i=0;i<data.length;i++)data[i]=2*Math.random()-1
+    // Short, uneven echoes in each ear give the shots some space. Keep
+    // character calls, countdowns and the flight loops clear of the echo.
+    reflections=sound.createConvolver()
+    const room=sound.createBuffer(2,Math.round(sound.sampleRate*.36),sound.sampleRate)
+    for(let channel=0;channel<2;channel++){
+      const tail=room.getChannelData(channel)
+      let low=0
+      for(let i=0;i<tail.length;i++){
+        const t=i/sound.sampleRate
+        low+=.36*(Math.random()*2-1-low)
+        if(t>.035)tail[i]=low*(1-t/.36)**3
+      }
+    }
+    reflections.buffer=room
+    const wet=sound.createGain()
+    wet.gain.value=.24
+    reflections.connect(wet).connect(bus)
     return true
+  }
+  function source(wave,t){
+    const level=sound.createGain()
+    level.gain.value=0
+    let src,freq
+    if(wave==='noise'||wave==='low'){
+      src=sound.createBufferSource();src.buffer=noise
+      src.loop=true
+      const f=sound.createBiquadFilter()
+      f.type=wave==='low'?'lowpass':'bandpass';f.Q.value=.72
+      src.connect(f).connect(level);freq=f.frequency
+      src.start(t,Math.random())
+    }else{
+      src=sound.createOscillator();src.type=wave
+      src.connect(level);freq=src.frequency
+      src.start(t)
+    }
+    level.connect(bus)
+    return {src,freq,gain:level.gain,level}
   }
   function note(wave,a,b,len,volume,delay=0){
     if(!boot())return
-    const t=sound.currentTime+delay,v=sound.createGain()
-    let src
-    if(wave==='noise'){
-      src=sound.createBufferSource();src.buffer=noise
-      const f=sound.createBiquadFilter();f.type='bandpass';f.Q.value=.72
-      f.frequency.setValueAtTime(a,t);f.frequency.exponentialRampToValueAtTime(b,t+len)
-      src.connect(f);f.connect(v)
-    }else{
-      src=sound.createOscillator();src.type=wave
-      src.frequency.setValueAtTime(a,t);src.frequency.exponentialRampToValueAtTime(b,t+len)
-      src.connect(v)
+    const t=sound.currentTime+delay,{src,freq,gain}=source(wave,t)
+    freq.setValueAtTime(a,t);freq.exponentialRampToValueAtTime(b,t+len)
+    gain.setValueAtTime(.0001,t)
+    gain.exponentialRampToValueAtTime(volume,t+.005)
+    gain.exponentialRampToValueAtTime(.0001,t+len)
+    src.stop(t+len+.01)
+  }
+  // Weapon layers have a quick pitch sweep and a longer, softer decay.
+  function hit(wave,from,to,len,volume,delay=0,rise=.002){
+    const t=sound.currentTime+delay,{src,freq,gain,level}=source(wave,t)
+    level.connect(reflections)
+    freq.setValueAtTime(from,t)
+    freq.exponentialRampToValueAtTime(to,t+len*.55)
+    gain.setValueAtTime(0,t)
+    gain.linearRampToValueAtTime(volume,t+rise)
+    gain.exponentialRampToValueAtTime(volume*.007,t+len)
+    gain.linearRampToValueAtTime(0,t+len+.01)
+    src.stop(t+len+.012)
+  }
+  function clink(hz,level,delay=0){
+    hit('noise',5200,1300,.058,.29*level,delay)
+    hit('sine',hz,hz*.96,.24,.121*level,delay)
+    hit('sine',hz*2.42,hz*2.38,.13,.065*level,delay)
+    hit('sine',hz*3.87,hz*3.84,.093,.031*level,delay)
+  }
+  function launch(item){
+    if(item===0){
+      hit('noise',3700,550,.16,.36)
+      hit('sine',196,58,.21,.34)
+      hit('low',4300,360,.53,.58,.018,.038)
+      hit('triangle',273,685,.32,.075,.025,.03)
+    }else if(item===1){
+      clink(1530,1)
+      clink(2160,.65,.052)
+      hit('noise',470,1950,.28,.36,.025,.045)
+      hit('triangle',216,460,.21,.09,.043,.031)
+    }else if(item===SHOTGUN){
+      hit('noise',7400,860,.104,.52)
+      hit('low',6400,240,.34,.65,.006)
+      hit('sine',187,54,.22,.33)
+      hit('noise',900,140,.54,.66,.032)
+      hit('low',2400,330,.32,.31,.114,.012)
+    }else if(item===DYNAMITE){
+      hit('triangle',214,62,.17,.2)
+      hit('noise',860,250,.12,.34)
+      hit('noise',2200,7900,.23,.24,.048,.035)
+    }else if(item===AIRSTRIKE){
+      note('square',900,1090,.111,.046);note('square',900,1340,.13,.05,.13)
     }
-    v.gain.setValueAtTime(.0001,t)
-    v.gain.exponentialRampToValueAtTime(volume,t+.005)
-    v.gain.exponentialRampToValueAtTime(.0001,t+len)
-    v.connect(bus);src.start(t);src.stop(t+len+.01)
+  }
+  function detonate(item){
+    const heavy=item===DYNAMITE,raid=item===AIRSTRIKE,frag=item===1
+    const level=raid ? .54 : heavy ? 1.14 : frag ? .95 : 1
+    const duration=heavy ? 1.08 : raid ? .44 : frag ? .47 : .63
+    // Sharp leading crack, low pressure wave and a rolling noise tail.
+    hit('noise',frag?8200:5200,630,.15,.45*level)
+    hit('low',4600,240,duration*.7,.57*level,.008,.012)
+    hit('sine',heavy?113:165,heavy?38:56,duration*.56,.34*level,.006,.009)
+    hit('noise',590,94,duration,.78*level,.026,.035)
+    hit('low',1280,140,duration,.47*level,.08,.04)
+    if(heavy){
+      hit('triangle',123,52,.68,.19,.072,.031)
+      hit('low',2500,155,.74,.48,.163,.022)
+      hit('sine',71,41,.75,.145,.157,.076)
+      // Little stones rattling down into the new crater.
+      for(let i=0;i<9;i++){
+        const delay=.25+.066*i+Math.random()*.053
+        const pitch=360+Math.random()*940
+        hit('noise',pitch*3,pitch,.09,.18-i*.014,delay)
+        hit('triangle',pitch,pitch*.41,.083,.056-i*.004,delay)
+      }
+    }else if(frag){
+      hit('noise',6800,2400,.34,.39,.018)
+      hit('sine',2910,770,.26,.053,.082)
+      hit('sine',1850,520,.31,.039,.183)
+      hit('noise',3800,730,.27,.19,.12,.015)
+    }else if(!raid){
+      hit('noise',2800,220,.52,.39,.036,.045)
+      hit('triangle',267,87,.23,.105,.018)
+    }
   }
   function call(i,up,delay=0){
     const pitch=[435,505,355,618,406,565][i]
@@ -42,28 +148,17 @@ night.voice = (() => {
   function event(e,state){
     if(!boot())return
     const {k,v,player}=e
-    if(k==='fire'&&v===0){
-      // A short launch thump followed by the motor rushing away.
-      note('noise',3100,260,.26,.45);note('sine',183,49,.25,.32)
-      note('noise',1380,390,.69,.29,.045)
-      note('triangle',550,230,.43,.052,.045)
-    }else if(k==='fire'&&v===Tide.SHOTGUN){
-      note('noise',7700,450,.145,.69);note('noise',970,100,.34,.43,.015)
-      note('sine',215,46,.2,.48)
-    }else if(k==='chip'){
-      note('noise',4400,540,.14,.28);note('triangle',1270,360,.096,.07)
+    if(k==='fire')launch(v)
+    else if(k==='pop')detonate(state.item)
+    else if(k==='chip'){
+      hit('noise',4900,450,.12,.23)
+      hit('triangle',1050,270,.106,.074)
     }else if(k==='pump'){
-      note('noise',790,4570,.124,.29);note('noise',3260,366,.13,.27,.116)
-      note('triangle',525,97,.092,.11,.137)
-    }else if(k==='fire'&&v===Tide.DYNAMITE){
-      note('noise',4400,6000,.32,.19);note('triangle',262,93,.12,.21)
-    }else if(k==='fire'&&v===Tide.AIRSTRIKE){
-      note('square',900,1090,.111,.046);note('square',900,1340,.13,.05,.13)
-      note('noise',490,1500,1.5,.24,.1);note('sawtooth',143,78,1.68,.075,.33)
-      for(let i=0;i<5;i++)note('sine',1370-i*58,281,.81,.044,.66+i*.1)
-    }else if(k==='fire'){
-      note('sine',2060,2020,.095,.085);note('sine',3320,3150,.12,.06,.042)
-      note('noise',680,1690,.23,.19,.023)
+      hit('noise',820,4900,.131,.48,0,.025)
+      clink(753,.87,.065)
+      hit('noise',4100,470,.135,.54,.148,.022)
+      hit('low',1800,230,.12,.44,.206)
+      clink(528,.67,.208)
     }else if(k==='clear'){
       note('sine',680,745,.115,.08)
       note('triangle',965,1030,.19,.085,.065)
@@ -79,13 +174,9 @@ night.voice = (() => {
     else if(k==='hurt')call(player,false,.11)
     else if(k==='bounce'){
       const level=.28+.72*v
-      note('triangle',370,129,.13,.16*level);note('noise',2690,530,.13,.13*level)
-      note('sine',1210,1000,.09,.065*level)
-    }else if(k==='pop'){
-      const r=v/70
-      note('noise',6700,142,.42,.55*r);note('noise',515,58,.85,.82*r,.029)
-      note('sine',145,31,.57,.53*r);note('triangle',97,27,.68,.16,.03)
-      for(let j=0;j<6;j++)note('noise',1300+j*450,470,.12,.08,.12+.045*j)
+      clink(1270-v*420,level)
+      hit('triangle',320,93,.131,.21*level)
+      hit('sine',1640,1530,.14,.049*level,.033)
     }else if(k==='splash'){
       note('noise',1800,220,.53,.51)
       for(let j=0;j<5;j++)note('sine',250+21*j,630+31*j,.18,.11,.08+j*.08)
@@ -105,28 +196,92 @@ night.voice = (() => {
       for(let j=0;j<4;j++)note('sine',415*1.27**j,830*1.27**j,.21,.1,.053*j)
     }
   }
+  function stopFlight(){
+    if(!flight)return
+    const t=sound.currentTime
+    for(const {src,gain} of flight.voices){
+      gain.cancelScheduledValues(t)
+      gain.setTargetAtTime(0,t,.009)
+      src.stop(t+.052)
+    }
+    flight=null
+  }
+  // Renew a short fade-out while frames arrive, so a pause or hidden tab
+  // can't leave a motor or fuse playing indefinitely.
+  function track(index,wave,hz,volume){
+    const t=sound.currentTime
+    if(!flight.voices[index]){
+      flight.voices[index]=source(wave,t)
+      flight.voices[index].freq.value=hz
+    }
+    const {src,freq,gain}=flight.voices[index]
+    freq.setTargetAtTime(hz,t,.028)
+    gain.cancelScheduledValues(t)
+    gain.setTargetAtTime(volume,t,.014)
+    gain.setTargetAtTime(0,t+.095,.03)
+    src.stop(t+.31)
+  }
+  function fly(st){
+    const b=st.shots[0]
+    if(!b||b.item===1||b.item===SHOTGUN)return stopFlight()
+    const {item,age,vy}=b,t=sound.currentTime
+    if(flight&&(flight.item!==item||age<flight.age||t-flight.time>.27))stopFlight()
+    flight??={item,voices:[]}
+    flight.time=t;flight.age=age
+    if(item===0){
+      const dive=clamp(vy/770,0,1)
+      const rush=clamp(Math.hypot(b.vx,vy)/1050,0,1)
+      track(0,'noise',600+1230*rush,.023+.11*rush)
+      track(1,'sine',1450-1030*dive+13*Math.sin(age*32),.004+.041*dive)
+    }else if(item===DYNAMITE){
+      track(0,'noise',5800+590*Math.sin(age*42),.027+.008*age)
+    }else if(item===AIRSTRIKE){
+      // Use release times from the actual flight across this island.
+      const pass=age-b.release
+      const level=1/(1+pass*pass*3.5)
+      const motor=106-35*Math.tanh(4*pass)
+      track(0,'triangle',motor,.087*level)
+      track(1,'sawtooth',motor*1.98,.021*level)
+      track(2,'noise',420+760*level,(.16+.04*Math.sin(age*94))*level)
+      for(const bomb of st.shots){
+        if(bomb.release<=lastDrop||bomb.age<bomb.release)continue
+        lastDrop=bomb.release
+        if(bomb.age-bomb.release<.12){
+          hit('sine',1600-310*(bomb.release%1),355,1,.048,0,.19)
+        }
+      }
+    }
+  }
   function sense(st){
-    if(!boot())return
-    if(st.n!==previous||phase!==st.phase){previous=st.n;phase=st.phase;tick=fuse=-1;direction=0}
+    if(!boot())return stopFlight()
+    if(st.n!==previous||phase!==st.phase){
+      stopFlight()
+      previous=st.n;phase=st.phase;tick=fuse=lastDrop=-1;direction=0
+    }
     // A frame may straddle 100%. Still play the highest note at the reversal.
     const step=direction===1&&st.chargeDir===-1?14:Math.floor((st.power||0)*14)
     direction=st.chargeDir
     if(step>0&&step!==tick)note('triangle',195+step*28,215+step*28,.095,.056)
     tick=step
+    fly(st)
     const b=st.shots[0]
-    if(b?.item===Tide.DYNAMITE){
+    if(b?.item===DYNAMITE){
       const beat=Math.floor(b.age*4)
       if(beat!==fuse){
-        note('noise',5700,3760,.31,.082)
-        if(beat%2===0||beat>=12)note('triangle',540+beat*30,344,.093,.125)
+        for(let i=0;i<4;i++)hit('noise',6300,2400,.038,.046+Math.random()*.074,i*.058+Math.random()*.033)
+        if(beat%2===0||beat>=12)note('triangle',540+beat*30,344,.105,.15)
       }
       fuse=beat
     }else if(b?.item===1){
       const beat=Math.floor(1.65*b.age+1.15*b.age*b.age)
-      if(beat!==fuse)note('square',870+beat*49,790+beat*40,.075,.036)
+      if(beat!==fuse)note('triangle',870+beat*49,790+beat*40,.087,.087)
       fuse=beat
     }
   }
-  function hush(){if(bus)bus.disconnect();bus=noise=null}
+  function hush(){
+    stopFlight()
+    if(bus)bus.disconnect()
+    bus=noise=reflections=null;previous=-1
+  }
   return {event,sense,call,hush}
 })()
