@@ -96,7 +96,11 @@ night.voice = (() => {
       const level=Math.min(1,v/420)
       note('noise',820,220,.09,.09*level);note('sine',186,69,.11,.12*level)
     }else if(k==='land'){
-      note('noise',535,160,.13,.13);note('sine',160,70,.135,.095)
+      // A light shoe tap gives way to a lower thump and a short crunch.
+      note('noise',1480-760*v,210,.05+.09*v,.045+.12*v)
+      note('sine',212-70*v,106-60*v,.07+.13*v,.045+.17*v*v)
+      if(v>.62)note('noise',3100,630,.095,.09*v,.042)
+      if(v===1)note('triangle',128,39,.23,.11,.018)
     }else if(k==='bonus'||k==='blink'||k==='grow'){
       for(let j=0;j<4;j++)note('sine',415*1.27**j,830*1.27**j,.21,.1,.053*j)
     }

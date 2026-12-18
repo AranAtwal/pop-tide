@@ -255,8 +255,8 @@ const Tide = (() => {
       edit(mask, m, W)
       s.changes.push(m)
     }
-    function event(k, x, y, v = 0, player) {
-      s.events.push({ k, x, y, v, player, id: ++s.serial })
+    function event(k, x, y, v = 0, player, detail) {
+      s.events.push({ k, x, y, v, player, id: ++s.serial, ...detail })
       if (s.events.length > 30) s.events.shift()
     }
     const active = () => players[s.turn]
@@ -870,16 +870,21 @@ const Tide = (() => {
       } else if (p.vy >= 0 && foot <= bottom) {
         p.stride = 0
         p.flip = 0
-        // A voluntary jump earns its own height back. Only a real drop hurts.
+        // Record contact speed before a slide or stop clears it. A voluntary
+        // jump earns its own height back for damage, even on a fast landing.
+        const landed = !p.ground, speed = p.vy
         const dropSpeed = p.takeoff == null ? p.vy : Math.sqrt(2 * g * Math.max(0, foot - p.takeoff))
         p.takeoff = null
-        if (!p.ground && dropSpeed > 545) {
+        const damaging = landed && dropSpeed > 545
+        if (damaging) {
           const amount = Math.min(p.hp, Math.floor((dropSpeed - 500) / 7))
           p.hp -= amount
           if (!p.hp) s.lost.push(p.name)
-          event('hurt', p.x, foot - 40, amount, players.indexOf(p))
           // Judge each landing separately. A lethal fall always ends control.
-          if (p === active() && (!p.hp || amount >= turnEndingFallDamage)) {
+          const stopped = p === active() && (!p.hp || amount >= turnEndingFallDamage)
+          const fall = stopped && s.phase === 'aim' ? 'turn' : stopped && canRetreat() ? 'retreat' : 'damage'
+          event('hurt', p.x, foot - 40, amount, players.indexOf(p), { fall })
+          if (stopped) {
             stopRetreat()
             if (s.phase === 'aim') {
               s.result = 'FALL'
@@ -888,14 +893,18 @@ const Tide = (() => {
           }
         }
         p.y = foot
-        const landed = !p.ground
         p.jumpKind = ''
         if (landed && p.knocked && p.hp) landImpact(p)
         else {
           p.ground = true
           p.vy = 0
         }
-        if (landed && p.ground) p.recovery = gait.recoverTicks
+        if (landed && p.ground) {
+          p.recovery = gait.recoverTicks
+          // Damage and rebounds have their own cues. Ignore tiny terrain steps.
+          if (!damaging && speed >= 100 && foot <= s.tide + 5)
+            event('land', p.x, foot, speed, players.indexOf(p))
+        }
       } else {
         p.y = dest
         if (p.ground) {

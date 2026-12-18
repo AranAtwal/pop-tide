@@ -203,8 +203,17 @@
     }
   }
   function react(e,st){
-    voice.event(e,st)
     const {k,v,player}=e,x=e.x/2,y=e.y/2
+    if(k==='land'||e.fall){
+      // The server records touchdown once, even if it falls between snapshots.
+      // A damaging fall uses the hurt event so it can't play a second footfall.
+      const weight=e.fall?1:.16+.68*clamp((v-275)/260,0,1)**1.4
+      voice.event({k:'land',v:weight},st)
+      const rec=grounded[player]??={step:0}
+      rec.land={x,y:e.fall?y+20:y,weight,age:0,fall:e.fall,snow:st.map===Tide.AURORA}
+      if(k==='land')return
+    }
+    voice.event(e,st)
     if(k==='fire'){
       kick=1
       const p=st.players[st.turn],a=p.angle*PI/180
@@ -231,9 +240,9 @@
       if(followFlight)focus={x:e.x,y:e.y}
     }
     if(k==='hurt'){
-      const old=hits.find(a=>a.id===player&&a.age<.4)
+      const old=!e.fall&&hits.find(a=>a.id===player&&!a.fall&&a.age<.4)
       if(old)old.hp+=v
-      else hits.push({id:player,age:0,hp:v,x,y})
+      else hits.push({id:player,age:0,hp:v,fall:e.fall,turn:st.n})
       if(!st.players[player].hp)burst(x,y+15,16,[shades[player][0],F],116,110,360)
     }
     if(k==='splash'){
@@ -436,6 +445,11 @@
       left+p.x*.5*scale,top+(p.y*.5-11)*scale,28*scale,27*scale
     ])
     if(sight)busy.push(sight)
+    // Reserve space for both the damage number and its cause. At full-map
+    // zoom the neighbouring player's name might otherwise sit underneath it.
+    for(const q of hits){
+      if(q.x>=0&&q.x<=800)busy.push([clamp(q.x,20,780),q.y-(q.fall?5:0),40,q.fall?32:21])
+    }
     if(st.item===DYNAMITE){
       const at=preview||st.shots[0]
       if(at){
@@ -518,7 +532,7 @@
     st.players.forEach((p,i)=>{
       if(!p.hp)return
       const active=i===st.turn,walking=active&&p.walking
-      let rec=grounded[i]??={ground:p.ground,land:0,step:0}
+      const rec=grounded[i]??={step:0}
       const foot=Math.floor(p.distance/14)
       const running=walking&&st.retreat>0
       if(walking&&rec.step!==foot){
@@ -529,27 +543,27 @@
       if(clear&&!rec.clear)voice.event({k:'clear'},st)
       rec.clear=clear
       rec.step=foot
-      if(!rec.ground&&p.ground){
-        rec.land=1;voice.event({k:'land'},st)
-        burst(p.x/2,p.y/2,6,['#ffdd57','#974739'],34,23,180)
-      }
       if(p.knocked&&p.ground&&!reduced){
         if(rec.skid==null||Math.abs(p.x-rec.skid)>=10){
           rec.skid=p.x
           burst(p.x/2-5*Math.sign(p.vx),p.y/2-1,3,['#fbdd97','#a55436'],24,14,170)
         }
       }else rec.skid=null
-      rec.ground=p.ground;rec.land=Math.max(0,rec.land-d*6)
+      rec.ground=p.ground
       const q=st.shots.reduce((best,b)=>!best||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(best.x-p.x,best.y-p.y)?b:best,null)
       const alarm=q&&Math.hypot(q.x-p.x,q.y-p.y+20)<153&&q.age>.27
       if(alarm&&(t-alarmAt)>1.6){voice.call(i,true);alarmAt=t}
       const look=q?[(q.x-p.x)/54,(q.y-p.y+20)/55]:active?[p.dir,-p.angle/60]:[(st.players[st.turn].x-p.x)/200,0]
-      const hit=hits.find(q=>q.id===i&&q.age<.84)
+      const hit=hits.find(q=>q.id===i&&!q.fall&&q.age<.84)
       const hurt=p.knocked||!!hit
       const inControl=walking||p.prep||(!p.knocked&&(!p.ground||(active&&st.phase==='aim')))
       rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
-      night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:rec.pose,recoil:active&&!rec.pose?kick:0,landed:rec.land,look,
+      night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:rec.pose,recoil:active&&!rec.pose?kick:0,land:rec.land,reduced,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
+      if(rec.land){
+        rec.land.age+=d
+        if(rec.land.age>.5)rec.land=null
+      }
     })
   }
   function plate(x,y,w,h){
@@ -699,8 +713,12 @@
       print(hint,12,17,F,1,0,0)
     }else{
       const next=game.nextSeat()
-      const msg=st.lost.length?st.lost.join(' + ')+' out!':st.phase==='settle'&&next!==-1?'NEXT  '+st.players[next].name:
-        st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
+      const stopped=hits.find(q=>q.turn===st.n&&q.id===st.turn&&q.fall==='retreat')
+      let msg=st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
+      if(st.phase==='settle'&&next!==-1)msg='NEXT  '+st.players[next].name
+      if(st.result==='FALL')msg='FALL  /  TURN ENDED    '+msg
+      if(stopped)msg='FALL  /  RETREAT ENDED'
+      if(st.lost.length)msg=st.lost.join(' + ')+' out!'
       print(msg,400,424,Y,1,1)
     }
   }
@@ -836,14 +854,22 @@
       }
     }
     const sight=target&&reticle(target,camera,st.power)
+    for(const [index,q] of hits.entries()){
+      const p=st.players[q.id]
+      q.age+=d
+      // Keep fall damage separate from a recent blast, including during a rebound.
+      const stacked=hits.some((other,j)=>j>index&&other.id===q.id)
+      q.x=left+p.x*.5*scale
+      q.y=Math.max(30,top+(p.y*.5-28)*scale-10-17*q.age-(stacked?35:0))
+    }
     tagSet(st,t,preview,camera,sight)
     if(st.power)chargeMeter(st,camera,sight)
     if(st.item===DYNAMITE&&(preview||charge))dynamiteTimer(st,preview||charge,camera)
     for(const q of hits){
-      const p=st.players[q.id]
-      q.age+=d
-      const x=left+p.x*.5*scale,y=top+(p.y*.5-28)*scale
-      if(q.age>.08&&x>=0&&x<=800)print('-'+q.hp,clamp(x,18,780),Math.max(27,y-10-17*q.age),q.age<.25?F:Y,q.age<.8?2:1)
+      if(q.age<=.08||q.x<0||q.x>800)continue
+      const u=clamp(q.x,20,780)
+      if(q.fall)print('FALL',u,q.y-15,dangerRed,1,1)
+      print('-'+q.hp,u,q.y,q.age<.25?F:Y,q.age<.8?2:1)
     }
     hits=hits.filter(q=>q.age<1.05)
     kick=Math.max(0,kick-4*d);rattle=Math.max(0,rattle-16*d)
@@ -858,6 +884,8 @@
     const view=night.syncInput?.()||s
     if(activeGame!==game){
       activeGame=game;capture=null;clip=s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
+      // A rejoining client receives old impacts in the first snapshot.
+      if(online)lastSerial=s.serial
       $('review').textContent=clip?.example?'Watch shot  [R]':'Replay  [R]'
     }
     const events=s.events.filter(e=>e.id>lastSerial)

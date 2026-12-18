@@ -313,10 +313,13 @@
       dot(-1,-7.19,1.83,1.74,hot)
     }
   }
-  function expression(aim,panic,blink,charge,dx,dy,lit){
+  function expression(aim,panic,blink,charge,dx,dy,lit,wince){
     for(const j of [1,0]){
       const x=j?6.84:-.64
-      if(blink){
+      if(wince){
+        line(j?'M9.5 -6L5 -3.1L9.61 -.98':'M-3.8 -6L1.6 -3.1L-3.7 -.9',1.62)
+        continue
+      }else if(blink){
         line(j?'M3.9 -3.68Q6 -1.4 9.6 -3.82':'M-4 -3.82Q-.22 -1.14 2.54 -3.79',1.42)
         continue
       }
@@ -328,10 +331,13 @@
       dot(px-.61,py-.91,panic ? .4:.68,panic ? .43:.75,shine)
       if(!aim||panic)line(j?'M4 -8.1Q6 -10.79 9.86 -8.71':'M-4.5 -8.42Q-2.02 -10.1 .03 -8.77',.87)
     }
-    if(aim&&!panic){
+    if(aim&&!panic&&!blink&&!wince){
       flat('M-6.63 -8.29Q-5.47 -9.88 -3.79 -9.23L3.74 -5.88Q7 -8.13 11.22 -8.99Q10.54 -7.59 8.85 -6.52L3.85 -3.59L-3.4 -7.18Z',K)
     }
-    if(panic){
+    if(wince){
+      shape('M-1.25 5.09Q-.96 2.1 2.14 2.77L5.83 2.59Q8 2.73 7 5.5Q3.73 4.59 -.55 5.92Z',F,K,.94)
+      line('M.36 4.23L6.1 3.92M2.72 3L2.89 5',.51)
+    }else if(panic){
       dot(3.41,4.62,2.45,2.12,K)
       dot(3.49,5.51,1.49,.68,'#ff726a')
     }else if(charge>.7){
@@ -381,13 +387,50 @@
       c.restore()
     }
   }
+  // The boots stay planted. Compress into the ground, spring slightly past
+  // standing height, then settle. Nothing here gates the next input.
+  function landingPose({weight,age}){
+    const f=age/(.15+.24*weight)
+    if(f>=1)return 0
+    if(f<.14)return weight*(.65+.35*sin(f/.14*PI/2))
+    if(f<.57)return weight*(1+cos((f-.14)/.43*PI))*.5
+    return -.23*weight*sin((f-.57)/.43*PI)**2
+  }
+  // Pin the puffs to the point of contact so running feet can leave them behind.
+  function landingDust({x,y,weight,age,snow,fall}){
+    const f=age/(.18+.28*weight)
+    if(f>=1)return
+    const rim=snow?'#4884bd':'#90503a',light=snow?'#f5ffff':'#ffedb3'
+    const travel=1-(1-f)**2
+    for(const side of [-1,1]){
+      c.save();c.translate(x,y);c.scale(side,1)
+      if(fall&&f<.33){
+        c.save();c.translate(8,0);c.scale(1+f,1-2.8*f)
+        shape('M0 0L4 -9L6 -3L15 -6L11 -2L19 -1L9 1Z','#fff4a2','#ff742f',.86)
+        c.restore()
+      }
+      c.globalAlpha=1-f*f
+      const size=(.26+.74*weight)*(.48+.76*sin(PI*Math.sqrt(f)))*(1-.5*f)
+      c.translate(7+(7+13*weight)*travel,-1-(3+5*weight)*f)
+      c.scale(size,size)
+      shape('M-7 1Q-6 -2 -3 -2Q-3 -5 0 -5Q3 -5 3 -2C8 -3 8 2 4 2H-5Z',
+        snow?'#9adffc':'#efac58',rim,.7)
+      flat('M-4 0Q-3 -2 -2 -1Q-2 -5 1 -4Q3 -3 2 -2Q5 -2 5 0Z',light)
+      dot(4+5*f,-4-6*f,1.25,1.2,light,rim,.53)
+      if(weight>.6)dot(-4+2*f,-7-8*f,1,1,light,rim,.59)
+      c.restore()
+    }
+  }
   night.actor=function(p,i,t,state){
-    const {active,walking,running,alarm,hurt,pose,recoil,landed,look,phase,charge,item}=state
+    const {active,walking,running,alarm,hurt,pose,recoil,land,reduced,look,phase,charge,item}=state
     const colors=palettes[i]
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
     const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
-    const panic=alarm||hurt||(!p.ground&&p.vy>320)
+    const touching=land&&p.ground&&!p.prep
+    const wince=touching&&land.fall&&land.age<.17
+    const landed=touching&&!reduced?landingPose(land):0
+    const panic=alarm||hurt||(!p.ground&&p.vy>320)||(touching&&land.fall&&land.age<.32&&!reduced)
     const rolling=pose&&!p.ground&&Math.abs(pose.spin)>3
     const skidding=pose&&p.ground&&p.knocked
     const kick=rolling?2.5*sin(2*pose.angle):0
@@ -396,8 +439,9 @@
     const swing=walking?cos(stride*PI):0
     const bounce=pose?0:walking?(running?2.3:1.5)*Math.abs(sin(stride*PI)):.36*sin(t*4+i)
     const crouch=p.prep?1-p.prep.left/p.prep.ticks:0
-    const squash=pose?0:Math.max(landed,crouch)
+    const squash=pose?0:landed+crouch
 
+    if(land&&!reduced)landingDust(land)
     c.save()
     c.translate(p.x/2,p.y/2-10)
     if(p.ground)dot(0,10,9.6,1.42,'#20152eba')
@@ -421,11 +465,12 @@
     c.scale(1+squash*.21,1-squash*.32)
     c.rotate(lean*.054)
 
-    let reach=9,height=4,wave=0
+    const brace=Math.max(0,landed)
+    let reach=9+2.7*brace,height=4+1.5*brace,wave=0
     if(rolling){reach=12-kick;height=-2;wave=kick*2}
     else if(skidding){reach=10;height=5}
     else if(walking){reach=9+swing*(running?4:3);height=running?1:2;wave=swing*2}
-    else if(panic){reach=11;height=-5;wave=2.2*sin(t*26)}
+    else if(panic&&!wince){reach=11;height=-5;wave=2.2*sin(t*26)}
     else if(!p.ground){reach=11;height=-1;wave=2}
     if(!armed){
       joint(6,2,reach,height+wave,3.2,K)
@@ -434,11 +479,11 @@
     }
 
     const sway=.082*sin(t*5+i)-charge*.27-lean*.13-(rolling?pose.spin*dir*.032:0)
-    head(i,colors,sway,Math.max(impact,landed)*4,.12*sin(t*7)+lean*.09+charge*.16)
+    head(i,colors,sway,(pose?impact:landed)*6,.12*sin(t*7)+lean*.09+charge*.16+.5*landed)
     const blink=impact>.52||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
-    expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2])
+    expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2],wince)
 
-    const x=armed?-7:2-reach,y=height-wave
+    const x=armed?-7-2*brace:2-reach,y=height-wave
     joint(-6,2,x,y,3.4,K)
     joint(-6,2,x,y,1.6,colors[1])
     hand(x,y,colors)
