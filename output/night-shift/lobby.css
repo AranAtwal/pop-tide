@@ -1,0 +1,188 @@
+/* Match setup and private rooms */
+.night :is(.lobby,.joining){
+  --paper:#fff4d2;--honey:#ffda60;--base:#19172f;--sub:#aaa6cc;--edge:#494368;
+  color:var(--paper);padding:0;border:2px solid #8075af;border-radius:15px;
+  box-shadow:0 0 0 4px #0d0b20,0 10px 0 #0d0b20,0 25px 80px #09061dc4;
+  background:var(--base);color-scheme:dark;scrollbar-width:thin;scrollbar-color:#6e6287 #211e37
+}
+.night :is(.lobby,.joining)::backdrop{background:#090720b0;backdrop-filter:blur(7px)}
+.night :is(.lobby,.joining) :is(button,input,select){border-radius:8px}
+.night :is(.lobby,.joining) button{
+  font:16px Round,sans-serif;display:flex;align-items:center;justify-content:center;gap:9px;
+  color:var(--paper);transition:background .12s, border-color .12s
+}
+.night :is(.lobby,.joining) :is(button,input,select):focus-visible{outline:3px solid #80eaff;outline-offset:2px}
+.night :is(.lobby,.joining) svg{width:1.22em;height:1.22em;flex-shrink:0;pointer-events:none}
+.night :is(.lobby,.joining) button:hover{transform:none}
+.night :is(.lobby,.joining) button:disabled{filter:none}
+.night :is(.lobby,.joining) button.primary{
+  background:linear-gradient(#ffe578,#ffcc4f);color:#2b1b35;font:22px Pop;
+  min-height:47px;min-width:198px;box-shadow:inset 0 2px #fff0ad,0 4px #b46728,0 6px #0e0a20;
+  padding:8px 22px
+}
+.night :is(.lobby,.joining) button.primary:enabled:active{transform:translateY(2px);box-shadow:0 2px #b46728}
+.night :is(.lobby,.joining) button.primary:disabled{background:#37334f;box-shadow:none;opacity:1;color:#aba5c6;font:16px Round}
+.night :is(.lobby,.joining) button.primary:disabled svg{display:none}
+.night :is(.lobby,.joining) h1{
+  display:flex;align-items:center;font:34px/1 Pop,sans-serif;letter-spacing:.1px;
+  color:var(--honey);text-shadow:0 3px #110c27;gap:12px;margin:0
+}
+.night :is(.lobby,.joining) #close{
+  color:#d1cbe9;position:static;width:36px;height:36px;font:26px/1 Round;
+  padding:0 0 3px;background:#403858;border:1px solid #5e567e
+}
+.night .lobby{
+  --space:clamp(14px,2vw,24px);--top:72px;
+  width:min(1056px,94vw,153dvh);max-height:94dvh;
+  grid-template-columns:1fr auto auto;align-items:center;
+  background:linear-gradient(#2c274a,#242039 var(--top),#19172f var(--top))
+}
+.night .lobby[open]{display:grid}
+.night .lobby h1{grid-area:1/1;padding-left:var(--space);height:var(--top)}
+.night .lobby h1 svg{width:34px;height:34px;filter:drop-shadow(0 3px #100d23);transform:rotate(-8deg)}
+.night .lobby .volume-row{grid-area:1/2;margin:0 16px}
+.night .lobby #close{grid-area:1/3;margin-right:var(--space)}
+.night .lobby #mixer{width:189px;height:35px;border-radius:7px;background:#1a162f;box-shadow:inset 0 0 0 1px #453d66;font-size:14px}
+.night .lobby #mixer #audio{padding:0;background:none}
+.lobby-body{
+  grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr);
+  gap:var(--space);padding:var(--space);border-top:1px solid var(--edge)
+}
+.lobby .islands{display:grid;gap:13px;align-content:center;min-width:0}
+.landscape{position:relative;overflow:hidden;border-radius:9px;box-shadow:0 0 0 2px #0d0b1f,0 0 0 3px #484263}
+.landscape canvas{cursor:default;aspect-ratio:16/9}
+.map-heading{
+  position:absolute;inset:0 0 auto;padding:17px 19px 38px;
+  background:linear-gradient(#0d092864,transparent);color:#fff5d3;pointer-events:none;
+  text-shadow:0 2px 0 #120e27,0 1px 7px #140e2d
+}
+.lobby .map-heading h2{font:clamp(22px,2.45vw,32px)/1 Pop;margin:0 0 6px}
+.lobby .map-heading span{font:700 13px Consolas,monospace;color:#e3ddff}
+.lobby .landscape label{position:absolute;inset:0 auto auto 0;margin:0;height:60px;width:47%;font-size:0}
+.night .lobby #map{width:100%;height:100%;opacity:0;cursor:pointer}
+.lobby .landscape:has(:focus-visible){outline:3px solid #80eaff}
+.lobby .landscape:has(select:disabled) label{display:none}
+.lobby .landscape:has(select:enabled) h2::after{
+  content:'';display:inline-block;width:.28em;height:.28em;vertical-align:.25em;
+  margin-left:.48em;transform:rotate(45deg);border:solid currentColor;border-width:0 3px 3px 0
+}
+.island-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.night .lobby button.island{
+  position:relative;display:block;padding:0;overflow:hidden;border:2px solid #494164;
+  background:#2a2646;font:clamp(12px,1.14vw,15px) Round;opacity:1;color:#d6d0ed;transition:none
+}
+.lobby .island canvas{aspect-ratio:2.3;object-fit:cover;object-position:50% 63%;cursor:inherit}
+.lobby .island span{display:block;line-height:32px}
+.night .lobby .island[aria-pressed=true]{border-color:var(--honey);background:#ffda60;color:#251a38}
+.night .lobby .island:enabled:hover{filter:none;border-color:#f8e7a5}
+.night .lobby .island svg{
+  width:21px;height:21px;position:absolute;top:5px;right:5px;color:#241a34;
+  background:var(--honey);border:2px solid #281b37;border-radius:100%;stroke-width:3.5;padding:1px
+}
+.lobby .island[aria-pressed=false] svg{display:none}
+.players-panel{display:flex;flex-direction:column;gap:15px;min-width:0}
+.players-panel h2{margin:0;font:25px/1.15 Pop}
+.lobby .modes{display:grid;grid-template-columns:.85fr 1.15fr;padding:4px;background:#100f23;border-radius:10px}
+.night .lobby .modes button{font-size:15px;padding:9px 2px;color:#afabc9;background:none;gap:7px}
+.night .lobby .modes [aria-pressed=true]{color:var(--paper);background:#474064;box-shadow:inset 0 1px #655d85}
+.lobby .counts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.lobby :is(.counts,.host-setup) label,.night .joining label{display:grid;gap:6px;justify-content:stretch;margin:0;color:#c4bddf;font-size:14px}
+.night .lobby :is(.counts,.host-setup) :is(select,input),.night .joining input:not(#volume),.night .lobby #time{
+  color:var(--paper);border:1px solid #575070;background:#302d4c;width:100%;padding:8px 12px;font-size:16px;min-height:40px
+}
+.night .lobby select{cursor:pointer}
+.night .lobby :is(#names,#roster){display:flex;flex-direction:column;gap:7px;flex:1}
+.lobby .player-slot{
+  min-height:40px;flex:1;max-height:56px;display:flex;align-items:center;gap:10px;
+  margin:0;padding:0 14px 0 6px;position:relative;justify-content:flex-start;border-radius:8px;
+  border:1px solid #484262;background:linear-gradient(100deg,color-mix(in srgb,var(--team) 18%,#272441),#2b2745 46%);
+  box-shadow:inset 3px 0 var(--team)
+}
+.lobby .portrait{width:49px;height:auto;flex:none;filter:drop-shadow(0 2px #161128)}
+.night .lobby .player-slot input{min-width:0;width:100%;padding:5px 4px;background:none;color:var(--paper)}
+.night .lobby .player-slot input:hover,.night .lobby .player-slot input:focus{background:#14102977}
+.lobby .role,.lobby .you{font:700 13px Consolas,monospace;color:var(--team);letter-spacing:1px}
+.lobby .roster-title,.lobby .turn-length,.lobby .time-field,.lobby .crown,.lobby .play-actions,.lobby .invitation{
+  display:flex;align-items:center;gap:10px
+}
+.lobby .roster-title{justify-content:space-between;padding:4px 0 0}
+.lobby #occupancy,.lobby .turn-length{color:#b8b3d6}
+.lobby .turn-length{font-size:15px}
+.lobby .crown{margin-left:auto;font:14px Round;gap:6px;color:var(--honey)}
+.lobby .player-name{font-size:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lobby .you{font-size:12px;text-transform:uppercase}
+.lobby .open-seat{color:#9993b7;background:#211e37;box-shadow:none;border:1px dashed #46415f;font-size:14px}
+.lobby .open-seat svg{margin:0 15px;opacity:.65}
+.night .lobby footer{
+  grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:16px var(--space) 20px;
+  border-top:1px solid #474261;background:#201d37
+}
+.lobby .time-field,.lobby .invitation{margin-right:auto}
+.lobby .time-field label{margin:0;gap:14px;white-space:nowrap}
+.night .lobby #time{width:auto;font-size:15px}
+.lobby .invitation{flex:1;max-width:58%;min-width:0}
+.night .lobby #invite{flex:1;width:auto;min-width:0;color:#c3bfda;background:#121025;border:1px solid #484264;font:14px/24px Consolas,monospace;text-overflow:ellipsis}
+.night .lobby #copy{background:#403859;color:#ffde74;min-width:136px;min-height:44px}
+.night .lobby #leave{background:none;color:#c8c3df}
+.night .lobby #again{padding:12px 18px;background:#393351;color:#e2dcf7}
+.lobby .waiting-text{color:#ffdc78;padding:6px 10px}
+.night .lobby .host-setup{margin:auto 0;padding:12px;text-align:center}
+.host-setup p{color:#b9b4d7;margin:9px auto 25px;max-width:250px}
+.host-setup label{text-align:left}
+.trio{display:flex;justify-content:center;align-items:flex-end;margin:0 0 18px}
+.night .trio .portrait{width:34%;aspect-ratio:1.2;transform:rotate(-10deg)}
+.night .trio .portrait:nth-child(2){width:42%;margin:0 -8%;z-index:1;transform:translateY(-7px)}
+.night .trio .portrait:last-child{transform:rotate(12deg)}
+.night .joining{padding:26px}
+.night .joining #close{position:absolute}
+.night .joining .trio{margin:34px auto 14px;max-width:290px}
+.night .joining #join{width:100%;margin-top:22px}
+@media(max-height:730px) and (min-width:761px){
+  .night .lobby h1{font-size:30px}
+  .night .lobby{--space:15px;--top:58px;width:min(1056px,94vw,calc(153dvh - 50px))}
+  .night .lobby footer{padding-block:11px 15px}
+  .lobby .players-panel{gap:10px}
+  .night .lobby :is(#names,#roster){gap:5px}
+  .lobby .player-slot{min-height:34px}
+  .lobby .player-slot .portrait{width:39px}
+}
+@media(max-width:940px){
+  .lobby-body{gap:14px}
+  .night .lobby #copy{min-width:104px;padding-inline:8px}
+  .night .lobby .modes button,.night .lobby button.island{font-size:13px}
+  .lobby .island-strip{gap:5px}
+  .lobby .island span{font-size:11px}
+  .lobby .player-slot{gap:6px;padding-inline:4px 9px}
+}
+@media(max-width:760px){
+  .night .lobby{width:min(94vw,550px);--space:12px;--top:50px}
+  .lobby .lobby-body{grid-template-columns:minmax(0,1fr);gap:10px}
+  .night .lobby h1{font-size:clamp(19px,5.6vw,24px);gap:5px}
+  .night .lobby h1 svg{width:24px;height:24px}
+  .night .lobby #mixer{width:114px;font-size:12px}
+  .night .lobby .volume-row{margin:0 7px}
+  .night .lobby #close{width:28px;height:28px}
+  .night .lobby footer{flex-wrap:wrap;justify-content:space-between;gap:8px;padding-block:10px 14px}
+  .lobby .invitation,.lobby .play-actions,.lobby .time-field{flex:1 0 100%;max-width:100%;justify-content:space-between}
+  .lobby .time-field label{flex:1}
+  .night .lobby button.primary{min-width:0;font-size:19px;padding-inline:14px}
+  .lobby .play-actions .primary{flex:1}
+  .lobby .player-slot .portrait{width:36px}
+  .lobby .islands,.lobby .players-panel{gap:8px}
+  .night .lobby :is(#names,#roster){gap:4px}
+  .lobby .player-slot{min-height:35px}
+  .night .lobby #names{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lobby #names .player-slot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 5px;padding-block:4px}
+  .lobby #names .portrait{grid-row:1/3}
+  .night .lobby #names input{padding:0 2px}
+  .lobby #names .role{padding-left:2px;font-size:11px}
+  .lobby .island span{font-size:clamp(9px,2.6vw,13px);line-height:26px}
+  .lobby .host-setup{max-width:340px;align-self:center}
+  .night .joining h1{font-size:clamp(20px,6.3vw,32px)}
+}
+@media(max-width:380px){
+  .night .lobby h1 svg{display:none}
+  .night .lobby #mixer{width:95px}
+  .night .lobby #again{padding-inline:10px}
+  .night .lobby button.primary{padding-inline:9px}
+}

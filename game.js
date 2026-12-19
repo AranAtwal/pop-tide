@@ -393,6 +393,8 @@ const volumeRow = mixer ? '<div class="volume-row">Master volume</div>' : ''
 function dialog(title, body, close = true) {
   release()
   tip = ''
+  panel.classList.remove('lobby', 'joining')
+  panel.removeAttribute('aria-labelledby')
   panel.innerHTML =
     (close ? '<button id="close" aria-label="Close">×</button>' : '') + '<h1>' + title + '</h1>' + body
   panel.querySelector('.volume-row')?.append(mixer)
@@ -420,76 +422,9 @@ function field(id, title, values, sel) {
     '</select></label>'
   )
 }
-function setupFields() {
-  return (
-    field(
-      'map',
-      'Island',
-      maps.map((m, i) => {
-        const { width, height } = Tide.dimensions(i)
-        return [i, width > W ? m + ' · ' + width + '×' + height : m]
-      }),
-      opts.map,
-    ) +
-    field(
-      'time',
-      'Turn length',
-      [20, 35, 60].map((t) => [t, t + ' seconds']),
-      opts.time,
-    )
-  )
-}
 function menu() {
   if (online) return roomMenu()
-  const nums = [2, 3, 4, 5, 6].map((n) => [n, n])
-  dialog(
-    'Set up a match',
-    field('count', 'Players', nums, opts.count) +
-      field('humans', 'On this PC', [], 0) +
-      setupFields() +
-      volumeRow +
-      '<details><summary>Player names</summary><div id="names"></div></details><p class="mini">Extra seats go to computer players. Share one keyboard to play with friends.</p><div class="row"><button id="again">Restart</button><button id="play" class="primary">New match</button></div>' +
-      (location.protocol.startsWith('http')
-        ? '<div class="row"><button id="room">Private room</button></div>'
-        : ''),
-  )
-  function counts() {
-    $('humans').innerHTML = Array.from(
-      { length: +$('count').value },
-      (_, i) => '<option value="' + (i + 1) + '">' + (i + 1) + ' human' + (i ? 's' : '') + '</option>',
-    ).join('')
-    $('humans').value = Math.min(opts.humans, +$('count').value)
-    $('names').innerHTML = Tide.names
-      .slice(0, +$('count').value)
-      .map(
-        (name, i) =>
-          '<label>Seat ' +
-          (i + 1) +
-          '<input maxlength="10" value="' +
-          (opts.names?.[i] || name) +
-          '"></label>',
-      )
-      .join('')
-  }
-  counts()
-  $('count').onchange = counts
-  $('again').onclick = rematch
-  $('play').onclick = () => {
-    const names = Array.from(
-      $('names').children,
-      (row, i) => row.lastElementChild.value.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || Tide.names[i],
-    )
-    start({
-      names,
-      count: +$('count').value,
-      humans: +$('humans').value,
-      map: +$('map').value,
-      time: +$('time').value,
-      seed: Math.floor(Math.random() * 100000),
-    })
-    panel.close()
-  }
-  if ($('room')) $('room').onclick = () => roomForm('')
+  night.lobby.setup()
 }
 $('menu').onclick = menu
 function rematch() {
@@ -597,24 +532,12 @@ let roster = [],
   ready = false,
   roomOpts = {},
   connectedName = ''
-function roomForm(id) {
-  dialog(
-    id ? 'Join private match' : 'Private match',
-    '<label>Nickname<input id="name" maxlength="10" placeholder="Pip"></label>' +
-      (id ? '' : setupFields()) +
-      volumeRow +
-      '<div class="row"><button class="primary" id="join">' +
-      (id ? 'Join' : 'Create room') +
-      '</button></div>',
-  )
-  $('join').onclick = () => {
-    // Guests can hear the opening shot before they get a turn of their own.
-    audioStart()
-    room = id
-    connectedName = $('name').value
-    if (!id) roomOpts = { map: +$('map').value, time: +$('time').value }
-    connect()
-  }
+function joinRoom(id, name, settings) {
+  audioStart()
+  room = id
+  connectedName = name
+  if (!id) roomOpts = settings
+  connect()
 }
 function leave() {
   online = ready = host = false
@@ -629,39 +552,22 @@ function leave() {
   panel.close()
 }
 function roomMenu() {
+  if (!ready) return night.lobby.room()
   const list = roster
     .map((p, i) => '<p>' + p.name + (i === seat ? ' (you)' : '') + (p.online ? '' : ' • away') + '</p>')
     .join('')
   dialog(
     'Private match',
-    list +
-      (ready
-        ? '<p class="mini">The clock keeps running while this menu is open.</p>'
-        : '<p>Send this link to your friends.</p><input id="invite" readonly><button id="copy">Copy</button>') +
+    list + '<p class="mini">The clock keeps running while this menu is open.</p>' +
       volumeRow +
       '<div class="row"><button id="leave">Leave</button>' +
-      (host
-        ? '<button class="primary" id="begin">' + (ready ? 'Restart' : 'Start match') + '</button>'
-        : '') +
+      (host ? '<button class="primary" id="begin">Restart</button>' : '') +
       '</div><p class="mini" id="message"></p>',
-    ready,
   )
   $('leave').onclick = leave
-  if ($('begin')) {
-    $('begin').disabled = roster.length < 2 || roster.some((p) => !p.online)
+  if (host) {
+    $('begin').disabled = roster.some((p) => !p.online)
     $('begin').onclick = () => send({ type: 'restart' })
-  }
-  if ($('copy')) {
-    $('invite').value = location.href
-    $('copy').onclick = async () => {
-      $('invite').select()
-      try {
-        await navigator.clipboard.writeText(location.href)
-        $('copy').textContent = 'Copied'
-      } catch {
-        $('copy').textContent = 'Ctrl+C'
-      }
-    }
   }
 }
 function connect() {
@@ -706,7 +612,7 @@ function connect() {
       history.replaceState({}, '', '?room=' + room)
       sessionStorage.setItem('tide:' + room, msg.secret)
       roomOpts = msg.opts
-      if (!ready || ($('leave') && round !== -1)) roomMenu()
+      if (!ready || (panel.open && $('leave') && round !== -1)) roomMenu()
       if (ready && s.over && $('setup')) finish()
       if (!ready) return
       if (round !== -1 && round === msg.round && $('leave') && !s.over) panel.close()
@@ -749,6 +655,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (sessionStorage.getItem('tide:' + code)) {
       room = code
       connect()
-    } else roomForm(code)
+    } else night.lobby.invitation(code)
   }
 })

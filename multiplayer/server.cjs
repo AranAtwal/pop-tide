@@ -35,7 +35,7 @@ const send = (client, data) => {
   if (client?.readyState === 1) client.send(JSON.stringify(data))
 }
 function info(r) {
-  const list = r.members.map((m) => ({ name: m.name, online: !!m.client }))
+  const list = r.members.map((m) => ({ name: m.name, online: !!m.client, host: r.leader === m }))
   r.members.forEach((m, i) =>
     send(m.client, {
       kind: 'info',
@@ -112,6 +112,7 @@ ws.on('connection', (client, req) => {
           members: [],
           opts: {
             map: Number.isInteger(msg.map) && Tide.maps[msg.map] ? msg.map : 0,
+            seed: Math.floor(Math.random() * 100000),
             time: [20, 35, 60].includes(msg.time) ? msg.time : 35,
           },
         }
@@ -137,6 +138,14 @@ ws.on('connection', (client, req) => {
       return
     }
     if (m.client !== client) return
+    if (msg.type === 'island') {
+      if (r.match || m !== r.leader || !Number.isInteger(msg.map) || !Tide.maps[msg.map]) return
+      if (r.opts.map !== msg.map) {
+        r.opts.map = msg.map
+        info(r)
+      }
+      return
+    }
     if (msg.type === 'restart' && Date.now() - (r.lastStart || 0) < 1500) return fail('Try again in a moment.')
     if (msg.type === 'restart' && m === r.leader && r.members.length >= 2) {
       if (r.members.some((p) => !p.client)) return fail('Waiting for disconnected players.')
@@ -145,7 +154,8 @@ ws.on('connection', (client, req) => {
         count: r.members.length,
         humans: r.members.length,
         names: r.members.map((p) => p.name),
-        seed: Math.floor(Math.random() * 100000),
+        // The first match uses the island everyone saw in the lobby.
+        seed: r.match ? Math.floor(Math.random() * 100000) : r.opts.seed,
       }
       r.lastStart = Date.now()
       r.match = Tide.make(r.opts)

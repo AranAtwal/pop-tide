@@ -62,7 +62,7 @@ async function test() {
     await a.fill('#name','Host')
     // Both starting shelves have room for the host to escape.
     const map = process.env.TEST_AURORA ? '3' : '0'
-    await a.selectOption('#map',map)
+    await a.selectOption('#map','1')
     await a.click('#join')
     const invite = await a.inputValue('#invite')
     assert.match(invite,/room=[0-9a-f]{32}$/)
@@ -72,12 +72,24 @@ async function test() {
     // Each player's volume follows them from the lobby into the game.
     await a.waitForFunction(() => roster.length === 2)
     await b.waitForFunction(() => seat === 1)
+    assert.equal(await b.locator('.island:disabled').count(), 4)
+    assert.equal(await b.textContent('#map-name'), 'Skipper Isles')
+    await a.click('.island[data-map="'+map+'"]')
+    for (const p of [a,b]) {
+      await p.waitForFunction(i => roomOpts.map === i && $('map-name').textContent === maps[i], +map)
+      assert.equal(await p.getAttribute('.island[aria-pressed=true]', 'data-map'), map)
+    }
+    const seed = await a.evaluate(() => roomOpts.seed)
+    assert(Number.isInteger(seed))
+    assert.equal(await b.evaluate(() => roomOpts.seed), seed)
+    console.log('Host map change and shared lobby preview passed')
     await a.focus('#panel #volume')
     await a.keyboard.press('ArrowLeft')
     await b.click('#panel #audio')
     await a.click('#begin')
     for (const p of [a,b]) {
       await p.waitForFunction(() => ready && round === 1)
+      assert.equal(await p.evaluate(() => s.seed), seed)
       assert(await p.evaluate(()=>s.stamina===Tide.maxStamina))
       assert.deepEqual(await p.evaluate(()=>[s.map,game.width,game.height,zoom]),
         map==='3' ? [3,3200,1800,.5] : [0,1600,900,1])

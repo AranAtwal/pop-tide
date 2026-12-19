@@ -182,7 +182,8 @@
 // Inked cast. Paths use the same two-world-pixel units as the terrain, but
 // render directly into the camera transform, without a low-resolution sprite.
 ;(() => {
-  const c=ctx, {PI,sin,cos}=Math
+  const {PI,sin,cos}=Math
+  let c
   const {SHOTGUN,DYNAMITE,AIRSTRIKE}=Tide
   const K='#19132e',F='#fffae5',hot='#ff333b',gold='#ffbd39',shine='#fffef9'
   const palettes=[
@@ -516,6 +517,16 @@
     c.scale(1-amount,1+.59*amount)
     c.rotate(-angle)
   }
+  // Use the cast's real headgear, poses and ink outlines in the lobby.
+  night.portraits=palettes.map((palette,i)=>{
+    c=night.make(144,120)
+    c.lineCap=c.lineJoin='round'
+    c.translate(i===0?84:75,81);c.scale(4,4)
+    head(i,palette,.05*sin(i),0,.05)
+    expression(false,false,false,0,.6,-.1,palette[2],false,0)
+    return c.canvas.toDataURL()
+  })
+  c=ctx
   night.actor=function(p,i,t,state){
     const {active,walking,running,alarm,hurt,pose,recoil,land,reduced,look,phase,charge,item}=state
     const contact=pose?.contact,crush=pose?.squash||0

@@ -190,10 +190,10 @@ const night = (() => {
     return sky.canvas
   }
   // Windborne motes and a pair of little salvage balloons above the horizon.
-  function weather(t,wind){
-    target(backdrop)
-    if(polar){
-      g.drawImage(polar,0,0)
+  function weather(t,wind,out=backdrop,sky=polar){
+    target(out)
+    if(sky){
+      g.drawImage(sky,0,0)
       for(let i=0;i<86;i++){
         const x=(i*137+t*wind*.18+5*sin(t+i)+1e6)%820-10
         const y=(i*61+t*(5+i%7))%450
@@ -244,7 +244,7 @@ const night = (() => {
       if(Math.sin(t*3+i)>.93)cross(x,y+6+i%7,'#cfffff')
     }
   }
-  function rocks(){
+  function rocks(soil){
     target(soil)
     gradient(0,450,'#883e35','#ac5232','#703239','#431f33')
     // Faceted rock beds interlocked at staggered depths.
@@ -290,7 +290,7 @@ const night = (() => {
       }
     }
   }
-  function glacier(){
+  function glacier(soil){
     target(soil)
     const {width,height}=g.canvas
     gradient(0,height,'#5fe8f6','#3999d8','#325da5','#26285d','#13112e')
@@ -315,13 +315,16 @@ const night = (() => {
     }
   }
   function ground(game){
+    polar=game.s.map===Tide.AURORA?(polar||northernSky()):null
+    paintGround(game,terrain,soil,front)
+  }
+  function paintGround(game,terrain,soil,front){
     const {width:W,height:H,sea}=Tide.dimensions(game.s.map)
     const ice=game.s.map===Tide.AURORA
-    polar=ice?(polar||northernSky()):null
     resize(terrain,W,H);resize(soil,W/2,H/2);resize(front,W/2,H/2)
     random=rng(game.s.seed+48)
-    if(ice)glacier()
-    else rocks()
+    if(ice)glacier(soil)
+    else rocks(soil)
     const {heights,mask}=game
     for(let x=0;x<W/2;x++){
       const y=heights[x*2]/2
@@ -415,6 +418,26 @@ const night = (() => {
     }
     target(screen)
   }
+  // The lobby shares the terrain renderer but never draws into the live
+  // battlefield, its crater mask or replay layers. Keep only the miniature.
+  function islandPreview(map,seed){
+    const saved=g,roll=random
+    const {width,height,sea}=Tide.dimensions(map)
+    const sky=map===Tide.AURORA?(polar||northernSky()):null
+    const land=make(width,height),decor=make(width/2,height/2),mini=make()
+    paintGround({s:{map,seed,players:[]},...Tide.ground(map,seed)},land,make(width/2,height/2),decor)
+    mini.drawImage(land.canvas,0,0,800,450)
+    mini.drawImage(decor.canvas,0,0,800,450)
+    target(saved);random=roll
+    return {sky,land:mini.canvas,water:sea*450/height}
+  }
+  function drawPreview(out,scene,t){
+    const saved=g
+    weather(t,18,out,scene.sky)
+    out.drawImage(scene.land,0,0)
+    waves(t,scene.water)
+    target(saved)
+  }
   // Only the destructible layer needs pixel reads for successive impacts.
   const terrain=make(1600,900,{willReadFrequently:true})
   function patch({x,y,rx,ry,fill},sampleCut){
@@ -444,5 +467,5 @@ const night = (() => {
     }
   }
   skies()
-  return {screen,backdrop,terrain,front,ground,patch,weather,waves,make,resize,target,rect,disc,line,cross,poly,black,sun,cream}
+  return {screen,backdrop,terrain,front,ground,patch,weather,waves,islandPreview,drawPreview,make,resize,target,rect,disc,line,cross,poly,black,sun,cream}
 })()
