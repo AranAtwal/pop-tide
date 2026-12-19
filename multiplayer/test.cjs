@@ -41,6 +41,53 @@ async function checkRing(pages, side, planted=false) {
   assert.deepEqual(dots[0],dots[1])
 }
 
+async function checkIslandVote(hostPage, guestPage, target) {
+  const pages = [hostPage, guestPage]
+  const phase = mode => Promise.all(pages.map(p =>
+    p.waitForFunction(m => roomOpts.selection?.mode === m, mode)))
+  const pick = (p, i) => p.click('.island[data-map="'+i+'"]')
+  await hostPage.click('#random-island')
+  await phase('random')
+  const roll = await hostPage.evaluate(() => roomOpts.map)
+  assert.equal(await guestPage.evaluate(() => roomOpts.map), roll)
+  assert.equal(await guestPage.locator('#open-vote, #random-island').count(), 0)
+
+  await hostPage.click('#open-vote')
+  await phase('voting')
+  assert(await hostPage.isDisabled('#close-vote'))
+  assert(await hostPage.isHidden('#begin'))
+  await pick(hostPage, 0)
+  await pick(guestPage, 2)
+  for (const [i, p] of pages.entries()) {
+    await p.waitForFunction(() => roomOpts.selection.counts.join() === '1,0,1,0')
+    assert.equal(await p.getAttribute('.island[aria-pressed=true]', 'data-map'), String(i*2))
+  }
+  await hostPage.click('#close-vote')
+  await phase('result')
+  const winner = await hostPage.evaluate(() => roomOpts.map)
+  assert([0,2].includes(winner))
+  for (const p of pages) {
+    assert(await p.evaluate(i => !ready && roomOpts.map === i && roomOpts.selection.tied &&
+      $('map-name').textContent === maps[i], winner))
+    assert.equal(await p.locator('.island:disabled').count(), 4)
+  }
+  await hostPage.click('#edit-island')
+  await hostPage.click('#open-vote')
+  await phase('voting')
+  await pick(hostPage, target)
+  await pick(guestPage, 1)
+  await guestPage.waitForFunction(() => roomOpts.selection.mine === 1)
+  await pick(guestPage, target)
+  await hostPage.waitForFunction(i => roomOpts.selection.counts[i] === 2, target)
+  await hostPage.click('#close-vote')
+  await phase('result')
+  for (const p of pages) {
+    assert(await p.evaluate(i => !ready && roomOpts.map === i && !roomOpts.selection.tied, target))
+    assert.equal(await p.textContent('#map-notice strong'), '2 of 2 votes')
+  }
+  console.log('Shared random pick, individual votes, tiebreak, changed vote and separate start passed')
+}
+
 async function test() {
   const server = process.env.SITE ? null : spawn(process.execPath, ['multiplayer/server.cjs'], {
     env: {...process.env, PORT:'0', HOST:'127.0.0.1'}, stdio:['ignore','pipe','inherit']
@@ -83,6 +130,7 @@ async function test() {
     assert(Number.isInteger(seed))
     assert.equal(await b.evaluate(() => roomOpts.seed), seed)
     console.log('Host map change and shared lobby preview passed')
+    await checkIslandVote(a, b, +map)
     await a.focus('#panel #volume')
     await a.keyboard.press('ArrowLeft')
     await b.click('#panel #audio')

@@ -1,7 +1,7 @@
 const http = require('node:http'),
   fs = require('node:fs'),
   path = require('node:path')
-const { randomBytes } = require('node:crypto')
+const { randomBytes, randomInt } = require('node:crypto')
 const { WebSocketServer } = require('ws')
 const Tide = require('../output/night-shift/arena')
 const rooms = new Map()
@@ -34,8 +34,57 @@ const ws = new WebSocketServer({ server, maxPayload: 1024, path: '/',
 const send = (client, data) => {
   if (client?.readyState === 1) client.send(JSON.stringify(data))
 }
+const isIsland = map => Number.isInteger(map) && map >= 0 && map < Tide.maps.length
+function tally(r) {
+  const counts = Tide.maps.map(() => 0)
+  for (const m of r.members) if (m.vote != null) counts[m.vote]++
+  return counts
+}
+
+// A ballot belongs to a connected seat. Retallying from the roster handles
+// changed votes, departures and host transfers without moving anyone's vote.
+function pickIsland(r, m, msg) {
+  const { mode, id } = r.selection
+  if (mode === 'voting') {
+    if (msg.id !== id) return
+    if (msg.type === 'vote') {
+      if (!isIsland(msg.map) || m.vote === msg.map) return
+      m.vote = msg.map
+    } else {
+      if (m !== r.leader) return
+      if (msg.type === 'closeVote') {
+        const counts = tally(r)
+        const high = Math.max(...counts)
+        if (!high) return
+        const leaders = counts.flatMap((n, i) => n === high ? [i] : [])
+        r.opts.map = leaders[randomInt(leaders.length)]
+        r.selection = { mode: 'result', counts, tied: leaders.length > 1 }
+      } else if (msg.type === 'cancelVote') {
+        r.selection = { mode: 'host' }
+      } else return
+      for (const member of r.members) delete member.vote
+    }
+  } else {
+    if (m !== r.leader) return
+    if (mode === 'result') {
+      if (msg.type !== 'editIsland') return
+      r.selection = { mode: 'host' }
+    } else if (msg.type === 'openVote') {
+      r.selection = { mode: 'voting', id: ++r.voteNumber }
+    } else if (msg.type === 'randomIsland') {
+      r.opts.map = randomInt(Tide.maps.length)
+      r.selection = { mode: 'random' }
+    } else if (msg.type === 'island' && isIsland(msg.map)) {
+      if (mode === 'host' && r.opts.map === msg.map) return
+      r.opts.map = msg.map
+      r.selection = { mode: 'host' }
+    } else return
+  }
+  info(r)
+}
 function info(r) {
   const list = r.members.map((m) => ({ name: m.name, online: !!m.client, host: r.leader === m }))
+  const counts = r.selection.mode === 'voting' ? tally(r) : null
   r.members.forEach((m, i) =>
     send(m.client, {
       kind: 'info',
@@ -46,7 +95,11 @@ function info(r) {
       list,
       round: r.round,
       running: !!r.match,
-      opts: r.opts,
+      // Only send each player their own choice and the shared totals.
+      opts: r.match ? r.opts : {
+        ...r.opts,
+        selection: counts ? { ...r.selection, counts, mine: m.vote ?? null } : r.selection,
+      },
     }),
   )
 }
@@ -110,8 +163,10 @@ ws.on('connection', (client, req) => {
           id,
           round: 0,
           members: [],
+          selection: { mode: 'host' },
+          voteNumber: 0,
           opts: {
-            map: Number.isInteger(msg.map) && Tide.maps[msg.map] ? msg.map : 0,
+            map: isIsland(msg.map) ? msg.map : 0,
             seed: Math.floor(Math.random() * 100000),
             time: [20, 35, 60].includes(msg.time) ? msg.time : 35,
           },
@@ -138,14 +193,8 @@ ws.on('connection', (client, req) => {
       return
     }
     if (m.client !== client) return
-    if (msg.type === 'island') {
-      if (r.match || m !== r.leader || !Number.isInteger(msg.map) || !Tide.maps[msg.map]) return
-      if (r.opts.map !== msg.map) {
-        r.opts.map = msg.map
-        info(r)
-      }
-      return
-    }
+    if (!r.match && msg.type !== 'restart') return pickIsland(r, m, msg)
+    if (r.selection.mode === 'voting') return
     if (msg.type === 'restart' && Date.now() - (r.lastStart || 0) < 1500) return fail('Try again in a moment.')
     if (msg.type === 'restart' && m === r.leader && r.members.length >= 2) {
       if (r.members.some((p) => !p.client)) return fail('Waiting for disconnected players.')

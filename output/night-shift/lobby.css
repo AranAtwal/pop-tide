@@ -15,6 +15,7 @@
 .night :is(.lobby,.joining) svg{width:1.22em;height:1.22em;flex-shrink:0;pointer-events:none}
 .night :is(.lobby,.joining) button:hover{transform:none}
 .night :is(.lobby,.joining) button:disabled{filter:none}
+.night .lobby button[hidden]{display:none}
 .night :is(.lobby,.joining) button.primary{
   background:linear-gradient(#ffe578,#ffcc4f);color:#2b1b35;font:22px Pop;
   min-height:47px;min-width:198px;box-shadow:inset 0 2px #fff0ad,0 4px #b46728,0 6px #0e0a20;
@@ -48,7 +49,7 @@
   grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr);
   gap:var(--space);padding:var(--space);border-top:1px solid var(--edge)
 }
-.lobby .islands{display:grid;gap:13px;align-content:center;min-width:0}
+.lobby .islands{display:grid;gap:13px;align-content:center;min-width:0;container-type:inline-size}
 .landscape{position:relative;overflow:hidden;border-radius:9px;box-shadow:0 0 0 2px #0d0b1f,0 0 0 3px #484263}
 .landscape canvas{cursor:default;aspect-ratio:16/9}
 .map-heading{
@@ -66,6 +67,36 @@
   content:'';display:inline-block;width:.28em;height:.28em;vertical-align:.25em;
   margin-left:.48em;transform:rotate(45deg);border:solid currentColor;border-width:0 3px 3px 0
 }
+.lobby .map-actions{position:absolute;top:14px;right:14px;display:flex;gap:7px}
+.night .lobby .map-actions button{
+  background:#1b163bea;border:1px solid #9686c3;box-shadow:0 2px 0 #161131;
+  font-size:14px;gap:6px;padding:8px 12px
+}
+.night .lobby .map-actions svg{color:var(--honey)}
+.night .lobby .map-actions button:hover{border-color:var(--honey);background:#362e5e}
+.lobby #map-notice{
+  position:absolute;bottom:0;inset-inline:0;display:flex;align-items:center;gap:9px;
+  background:#100e29ec;color:var(--paper);padding:10px 16px;font-size:16px;
+  border-top:1px solid #b1f7ff69;pointer-events:none
+}
+.lobby #map-notice:empty{display:none}
+.lobby #map-notice svg,.lobby #map-notice strong{color:var(--honey)}
+.lobby #map-notice strong{margin-left:auto;font:15px Round}
+.lobby .islands[data-mode=result] #map-notice{color:#ffdf70;font:21px Pop}
+.lobby .islands[data-mode=result] #map-notice strong{color:var(--paper)}
+.lobby .islands:not(:is([data-mode=voting],[data-mode=result])) #map-notice{
+  inset:auto auto 12px 13px;border:1px solid #cbb3ff85;border-radius:7px;font-size:14px;padding:6px 10px
+}
+.lobby .vote-count{
+  position:absolute;left:5px;right:auto;top:5px;padding:3px 7px;font:13px/1.1 Round;
+  color:var(--paper);background:#16122ef5;border-radius:5px;box-shadow:0 1px 2px #110e24ab
+}
+.lobby .vote-count:empty{display:none}
+.lobby .island[aria-pressed=true] .vote-count{color:var(--honey)}
+@media(prefers-reduced-motion:no-preference){
+  .lobby #map-notice svg{animation:show-pick .32s ease-out}
+}
+@keyframes show-pick{from{transform:rotate(-25deg) scale(.55)}60%{transform:rotate(8deg) scale(1.1)}}
 .island-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .night .lobby button.island{
   position:relative;display:block;padding:0;overflow:hidden;border:2px solid #494164;
@@ -185,4 +216,21 @@
   .night .lobby #mixer{width:95px}
   .night .lobby #again{padding-inline:10px}
   .night .lobby button.primary{padding-inline:9px}
+}
+@container (max-width:510px){
+  .lobby .map-actions{top:9px;right:9px;gap:4px}
+  .night .lobby .map-actions button{padding:6px 8px;font-size:12px;gap:4px}
+  .lobby .map-heading{padding:10px 11px 22px}
+  .lobby .map-heading h2{font-size:20px}
+  .lobby .map-heading span{font-size:11px}
+  .lobby .vote-count{top:3px;left:3px;font-size:11px;padding:3px 4px}
+  .night .lobby .island svg{width:17px;height:17px;right:3px;top:3px}
+  .lobby #map-notice,.lobby .islands[data-mode=result] #map-notice{font-size:13px;padding:6px 8px;gap:5px}
+  .lobby #map-notice strong{font-size:12px}
+}
+@container (max-width:370px){
+  .night .lobby .map-actions button{padding-inline:6px}
+  .night .lobby .map-actions svg{display:none}
+  .lobby .map-heading h2{font-size:17px}
+  .lobby .vote-count{font-size:10px}
 }

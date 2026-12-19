@@ -609,7 +609,8 @@ function connect() {
       host = msg.host
       roster = msg.list
       ready = msg.running
-      history.replaceState({}, '', '?room=' + room)
+      // A live vote delivers many updates without changing the invitation.
+      if (location.search !== '?room=' + room) history.replaceState({}, '', '?room=' + room)
       sessionStorage.setItem('tide:' + room, msg.secret)
       roomOpts = msg.opts
       if (!ready || (panel.open && $('leave') && round !== -1)) roomMenu()

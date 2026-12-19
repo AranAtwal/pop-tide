@@ -1,5 +1,5 @@
-// Match setup and the shared pre-game room. Only the host can change the
-// island. A room update redraws the roster without restarting the preview.
+// Match setup and the shared pre-game room. Keep the animated preview alive
+// when the roster or vote totals change.
 night.lobby = (() => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const choices = [2, 3, 4, 5, 6]
@@ -16,6 +16,9 @@ night.lobby = (() => {
     check: '<path d="m5 12 5 5L20 6"/>',
     plus: '<path d="M5 12h14M12 5v14"/>',
     arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+    dice: '<g transform="rotate(-12 12 12)"><rect x="3" y="3" width="18" height="18" rx="4"/><path stroke-width="3" d="M8 8h.1m8 0h.1M12 12h.1m-4 4h.1m8 0h.1"/></g>',
+    ballot: '<path d="M4 13V3h16v10M8 8l3 3 5-5M4 13l-2 4v4h20v-4l-2-4M3 17h18"/>',
+    trophy: '<path d="M6 3h12v5c0 5-3 8-6 8s-6-3-6-8ZM6 5H2c0 5 2 7 5 7m11-7h4c0 5-2 7-5 7m-5 4v5m-5 0h10"/>',
   }
   const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">' + art[name] + '</svg>'
   const face = i => '<img class="portrait" alt="" draggable="false" src="' + night.portraits[i] + '">'
@@ -68,21 +71,28 @@ night.lobby = (() => {
       button.setAttribute('aria-pressed', String(+button.dataset.map === map))
     night.drawPreview($('island-view').getContext('2d'), scene(map), reduced.matches ? 0 : performance.now()/1000)
   }
-  function stage(map, canPick) {
+  function stage(map, room) {
+    const controls = !room || (host && roomOpts.selection)
     return '<section class="islands" aria-label="Island preview">' +
       '<div class="landscape"><canvas id="island-view" width="800" height="450" role="img"></canvas>' +
         '<div class="map-heading" aria-live="polite"><h2 id="map-name"></h2><span id="dimensions"></span></div>' +
-        field('map', 'Island', islandChoices, map) + '</div>' +
+        field('map', 'Island', islandChoices, map) +
+        (controls ? '<div class="map-actions">' +
+          '<button id="random-island">'+icon('dice')+'Random</button>' +
+          (room ? '<button id="open-vote">'+icon('ballot')+'Start vote</button>' +
+            '<button id="cancel-vote" hidden>Cancel vote</button>' +
+            '<button id="edit-island" hidden>Change map</button>' : '') + '</div>' : '') +
+        '<div id="map-notice" role="status"></div></div>' +
       '<div class="island-strip" role="group" aria-label="Islands">' +
         maps.map((name,i) =>
-          '<button class="island" data-map="'+i+'" '+(canPick?'':'disabled')+'>' +
+          '<button class="island" data-map="'+i+'">' +
           '<canvas aria-hidden="true" width="256" height="144" data-map="'+i+'"></canvas>' +
-          '<span>'+name+'</span>'+icon('check')+'</button>'
+          '<span>'+name+'</span><b class="vote-count"></b>'+icon('check')+'</button>'
         ).join('') +
       '</div></section>'
   }
   function layout(title, settings, side, actions, choose, waiting = false) {
-    dialog(title, volume + '<div class="lobby-body">' + stage(settings.map, !!choose) +
+    dialog(title, volume + '<div class="lobby-body">' + stage(settings.map, waiting) +
       '<section class="players-panel">' + side + '</section></div>' +
       '<footer>' + actions + '</footer>', !waiting)
     panel.classList.add('lobby')
@@ -91,12 +101,13 @@ night.lobby = (() => {
     heading.id = 'lobby-heading'
     heading.insertAdjacentHTML('afterbegin', icon('flag'))
     const picker = $('map')
-    picker.disabled = !choose
-    if (choose) {
-      picker.onchange = () => choose(+picker.value)
-      for (const tile of panel.querySelectorAll('.island')) tile.onclick = () => choose(+tile.dataset.map)
-    }
+    picker.onchange = () => choose(+picker.value)
+    for (const tile of panel.querySelectorAll('.island')) tile.onclick = () => choose(+tile.dataset.map)
     preview(settings.seed, settings.map)
+  }
+
+  function randomNotice() {
+    $('map-notice').innerHTML = icon('dice') + 'Random pick'
   }
 
   function setup() {
@@ -118,7 +129,16 @@ night.lobby = (() => {
         (privateRoom ? '<button id="join" class="primary">Create room'+icon('arrow')+'</button>' :
         '<div class="play-actions"><button id="again">'+icon('restart')+'Restart</button>' +
         '<button class="primary" id="play">'+icon('play')+'New match</button></div>')
-      layout('Match setup', draft, modes+side, actions, map => { draft.map = map; selectMap(map) })
+      function choose(map) {
+        draft.map = map
+        selectMap(map)
+        $('map-notice').replaceChildren()
+      }
+      layout('Match setup', draft, modes+side, actions, choose)
+      $('random-island').onclick = () => {
+        choose(Math.floor(Math.random() * maps.length))
+        randomNotice()
+      }
       $('time').onchange = () => { draft.time = +$('time').value }
       if ($('room')) {
         $('room').onclick = () => { if (!privateRoom) form(true) }
@@ -169,18 +189,73 @@ night.lobby = (() => {
     $('name').onkeydown = e => { if(e.key==='Enter') $('join').click() }
     $('name').focus()
   }
+  function chooseIsland(map) {
+    const selection = roomOpts.selection
+    if (selection?.mode === 'voting') send({type:'vote', id:selection.id, map})
+    else if (host) send({type:'island', map})
+  }
+
+  function updateSelection(settings) {
+    const { mode, counts, mine, tied } = settings.selection || {mode:'host'}
+    const voting = mode === 'voting', result = mode === 'result'
+    const canPick = host && roomOpts.seed != null && !voting && !result
+    const total = counts?.reduce((sum,n) => sum+n,0) || 0
+    // During voting each person previews their own pick. Once closed the
+    // server's winning island becomes the shared preview again.
+    const map = mine ?? settings.map
+    if (currentMap !== map) selectMap(map)
+    panel.querySelector('.islands').dataset.mode = mode
+    $('map').disabled = !canPick
+    for (const tile of panel.querySelectorAll('.island')) {
+      const i = +tile.dataset.map
+      tile.disabled = !voting && !canPick
+      tile.setAttribute('aria-pressed', String(i === (voting ? mine : map)))
+      const n = counts?.[i]
+      const votes = counts ? n + (n === 1 ? ' vote' : ' votes') : ''
+      tile.querySelector('.vote-count').textContent = votes
+      tile.setAttribute('aria-label', (voting ? 'Vote for ' : '') + maps[i] + (votes ? ', '+votes : ''))
+    }
+    const notice = $('map-notice')
+    if (voting) {
+      notice.innerHTML = icon('ballot') +
+        (mine == null ? 'Pick an island to vote' : 'Your vote · '+maps[mine]) +
+        '<strong>'+total+' / '+roster.length+' voted</strong>'
+    } else if (result) {
+      const score = total === 1 ? '1 vote' : counts[map]+' of '+total+' votes'
+      notice.innerHTML = icon('trophy') + maps[map]+' wins' +
+        '<strong>'+(tied ? 'Random tiebreak' : score)+'</strong>'
+    } else if (mode === 'random') randomNotice()
+    else notice.replaceChildren()
+
+    if (!host) {
+      panel.querySelector('.waiting-text').textContent = voting ?
+        (mine == null ? 'Cast your vote' : 'Vote placed') : 'Waiting for host…'
+      return
+    }
+    if ($('open-vote')) {
+      $('random-island').hidden = $('open-vote').hidden = voting || result
+      $('cancel-vote').hidden = !voting
+      $('edit-island').hidden = !result
+    }
+    $('close-vote').hidden = !voting
+    $('close-vote').disabled = !total
+    $('begin').hidden = voting
+    $('begin').disabled = roster.length<2 || roster.some(p=>!p.online)
+    $('begin').lastChild.textContent = roster.length<2?'Waiting for players':'Start match'
+  }
+
   function room() {
     const settings = {...roomOpts, seed:roomOpts.seed ?? 0}
-    const canPick = host && roomOpts.seed != null
     if (!$('roster') || !!$('begin') !== host || cacheSeed !== settings.seed) {
       const side = '<div class="roster-title"><h2>Players</h2><span id="occupancy"></span></div>' +
         '<div id="roster" aria-live="polite"></div><div class="turn-length">'+icon('timer')+settings.time+' seconds per turn</div>'
       const actions = '<div class="invitation"><input id="invite" aria-label="Room link" readonly>' +
         '<button id="copy">'+icon('link')+'<span>Copy link</span></button></div>' +
         '<button id="leave">Leave</button>' +
-        (host ? '<button id="begin" class="primary">'+icon('play')+'Start match</button>' :
+        (host ? '<button id="close-vote" class="primary" hidden>'+icon('check')+'Close vote</button>' +
+          '<button id="begin" class="primary">'+icon('play')+'Start match</button>' :
         '<span class="waiting-text">Waiting for host…</span>')
-      layout('Private lobby',settings,side,actions,canPick?map=>send({type:'island',map}):null,true)
+      layout('Private lobby',settings,side,actions,chooseIsland,true)
       $('invite').value=location.href
       $('invite').onclick=()=> $('invite').select()
       $('copy').onclick=async()=>{
@@ -194,10 +269,19 @@ night.lobby = (() => {
       }
       $('leave').onclick=leave
       if(host) $('begin').onclick=()=>send({type:'restart'})
-    } else if (currentMap !== settings.map) {
-      selectMap(settings.map)
-      return
+      if ($('open-vote')) {
+        $('random-island').onclick = () => send({type:'randomIsland'})
+        $('open-vote').onclick = () => send({type:'openVote'})
+        $('cancel-vote').onclick = () => send({type:'cancelVote', id:roomOpts.selection.id})
+        $('close-vote').onclick = () => send({type:'closeVote', id:roomOpts.selection.id})
+        $('edit-island').onclick = () => send({type:'editIsland'})
+      }
     }
+    updateSelection(settings)
+    // Don't rebuild portraits or re-announce the roster on every vote.
+    const key = JSON.stringify([seat,roster])
+    if ($('roster').dataset.key === key) return
+    $('roster').dataset.key = key
     $('occupancy').textContent = roster.length+' / 6'
     $('roster').innerHTML = Tide.names.map((_,i)=>{
       const p=roster[i]
@@ -207,10 +291,6 @@ night.lobby = (() => {
         (p.host?'<span class="crown">'+icon('crown')+'Host</span>':'')+'</div>'
     }).join('')
     $('roster').querySelectorAll('.player-name').forEach((el,i)=>{el.textContent=roster[i].name})
-    if (host) {
-      $('begin').disabled = roster.length<2 || roster.some(p=>!p.online)
-      $('begin').lastChild.textContent = roster.length<2?'Waiting for players':'Start match'
-    }
   }
   return {setup,invitation,room}
 })()
