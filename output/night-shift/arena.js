@@ -91,6 +91,19 @@ const Tide = (() => {
       typeof r.health === 'boolean' && (!r.every || r.health || r.bundle.length > 0)
   }
   const bodyY = p => p.y - 18
+  const ropeRange = 1200, ropeMin = 60
+  const ropeDistance = (p, x, y) => Math.hypot(x - p.x, y - bodyY(p))
+  // Ease into horizontal travel so the player lifts off before crossing
+  // a lip. The preview and the reel sample this same path at the feet.
+  function ropePoint(r, t) {
+    // Lift clear of the first few terrain pixels on an uphill takeoff.
+    const u = Math.max(0, (t - .04) / .96)
+    const progress = u*u*(3 - 2*u)
+    return {
+      x: r.startX + (r.x - r.startX)*progress,
+      y: r.startY + (r.y - 52 - r.startY)*progress - 4*r.lift*t*(1 - t),
+    }
+  }
   const blastDistance = (p, b) => Math.hypot(p.x - b.x, bodyY(p) - b.y)
   const inBlast = (p, b) => blastDistance(p, b) < damageRange(b.item)
   const raid = { spacing: 68, speed: 925, height: 92, start: -90 }
@@ -560,19 +573,55 @@ const Tide = (() => {
         s.move = 0
       }
     }
-    // Trace the live terrain, not the original height map. A click just
-    // above a lip can catch its edge, but never anything through a wall.
+    // Check the whole player against the live mask along each movement
+    // step, including the horizontal sweep before vertical movement.
+    function clearArc(r) {
+      let x = r.startX, y = r.startY
+      for (let i = 1; i <= r.duration; i++) {
+        const next = ropePoint(r, i/r.duration)
+        const top = Math.floor(y) - 32, foot = Math.ceil(y) - 1
+        for (let u = Math.floor(Math.min(x, next.x)); u <= Math.max(x, next.x); u++)
+          for (let v = top; v <= foot; v++) if (solid(u, v)) return false
+        for (let v = Math.floor(next.y) - 32; v < top; v++) if (solid(next.x, v)) return false
+        for (let v = foot + 1; v <= next.y; v++) if (solid(next.x, v)) return false
+        x = next.x
+        y = next.y
+      }
+      return true
+    }
+    function arcToLedge(p, x, y) {
+      // Allow a little imprecision when pointing at a ridge at full-map zoom.
+      let lip = Math.floor(y)
+      while (lip > y - 32 && solid(x, lip - 1)) lip--
+      while (lip < y + 12 && !solid(x, lip)) lip++
+      const distance = ropeDistance(p, x, lip)
+      if (lip >= s.tide || !solid(x, lip) || distance < ropeMin || distance > ropeRange) return null
+      for (let v = lip - 84; v < lip; v++) if (solid(x, v)) return null
+      for (const lift of [64, 128, 192, 240]) {
+        const duration = Math.ceil(Math.max(distance / 500, lift / 150, .55) / dt)
+        const route = {x, y:lip, startX:p.x, startY:p.y, lift, duration}
+        if (clearArc(route)) return route
+      }
+      return null
+    }
     function anchor(x, y) {
       const p = active()
       if (s.rope || !p.ground || p.prep || !p.ammo[ROPE] || !jumpsLeft(s.stamina) ||
           !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= W || y < 0 || y >= s.tide) return null
-      const dx = x - p.x, dy = y - bodyY(p), d = Math.hypot(dx, dy)
-      if (!d) return null
-      for (let i = 1; i <= Math.min(720, d + 8); i++) {
+      const dx = x - p.x, dy = y - bodyY(p), d = ropeDistance(p, x, y)
+      if (d < ropeMin || d > ropeRange) return null
+      let direct = null
+      for (let i = 1; i <= Math.min(ropeRange, d + 8); i++) {
         const u = p.x + dx * i / d, v = bodyY(p) + dy * i / d
-        if (solid(u, v)) return i >= 60 && v < s.tide ? { x: u, y: v } : null
+        if (solid(u, v)) {
+          if (i >= ropeMin && v < s.tide) direct = { x: u, y: v }
+          break
+        }
       }
-      return null
+      // Keep a clear shot or a deliberate wall grab. When a ridge blocks
+      // the chosen ledge, try the lowest unobstructed route over it first.
+      if (direct && Math.hypot(direct.x-x, direct.y-y) <= 8 && !solid(direct.x,direct.y-6)) return direct
+      return arcToLedge(p, x, y) || direct
     }
     function hook(p, spot) {
       clearSteps(p)
@@ -599,13 +648,19 @@ const Tide = (() => {
       // sweep handles walls, ceilings, pickups, gravity and landing damage.
       const dx = r.x - p.x, dy = r.y - 52 - p.y
       const distance = Math.hypot(dx, dy)
-      if (++r.ticks > 240 || !solid(r.x, r.y)) return unhook(p)
+      if (++r.ticks > 360 || !solid(r.x, r.y)) return unhook(p)
+      if (r.lift && r.ticks <= r.duration) {
+        const next = ropePoint(r, r.ticks/r.duration)
+        p.stride = (next.x - p.x) / dt
+        p.vy = (next.y - p.y) / dt - g * dt
+        return
+      }
       if (distance < 28) {
         // Aim the last short arc just over the hook. A fixed horizontal
         // kick easily sends a player straight off a narrow landing shelf.
         p.vy = -60
         const flight = (Math.sqrt(p.vy ** 2 + 2 * g * (r.y - p.y)) - p.vy) / g
-        const carry = 3 * Math.sign(dx)
+        const carry = r.lift ? 0 : 3 * Math.sign(dx)
         const target = solid(r.x + carry, r.y + 2) ? r.x + carry : Math.floor(r.x) + .5
         p.stride = (target - p.x) / flight
         return unhook(p)
@@ -1716,6 +1771,7 @@ const Tide = (() => {
     }
   }
   return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, ROPE, SNIPER, charges, rifleDamage,
+    ropeRange, ropeMin, ropeDistance, ropePoint,
     defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

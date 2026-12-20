@@ -59,12 +59,13 @@ test('Rope validates reach, direction, live terrain and stamina before spending 
   for (let y = 0; y < game.height; y++) game.mask[y * game.width + 400] = 1
   assert.equal(Math.floor(game.placement(530, 375, ROPE).x), 400)
   game.mask.fill(0)
-  game.mask[522 * game.width + 976] = 1
-  assert.equal(game.placement(976, 522, ROPE), null)
-  game.mask[522 * game.width + 975] = 1
-  assert.equal(game.placement(975, 522, ROPE).x, 975)
+  game.mask[522 * game.width + 1456] = 1
+  assert.equal(game.placement(1456, 522, ROPE), null)
+  command('place', 1456, 522)
+  game.mask[522 * game.width + 1455] = 1
+  assert.equal(game.placement(1455, 522, ROPE).x, 1455)
   s.stamina = jumpCost - 1
-  command('place', 975, 522)
+  command('place', 1455, 522)
   assert.deepEqual([s.rope, s.started, s.stamina, p.ammo[ROPE]], [null, false, jumpCost - 1, ammo])
 })
 
@@ -118,4 +119,79 @@ test('Automatic release brakes at the edge of a cliff on Skipper Isles and Ember
     assert.ok(Math.abs(x - p.x) < 6)
     assert.deepEqual([p.hp, s.phase, s.rope], [100, 'aim', null])
   }
+})
+
+test('Ember Rift clears the starting ridge and reaches the marked ledge on either side of the old limit', () => {
+  for (const x of [817,1356]) {
+    const game = Tide.make({...Tide.openingMatch,map:Tide.EMBER,humans:6})
+    const {s,command} = game, p = s.players[0], y = game.heights[x]
+    assert.equal(p.x,260)
+    command('select',ROPE)
+    const spot = game.placement(x,y,ROPE)
+    assert.ok(spot.lift && spot.x===x && spot.y===y)
+    command('place',x,y)
+    for (let i=1; i<=spot.duration; i++) {
+      game.tick()
+      const expected = Tide.ropePoint(spot,i/spot.duration)
+      assert.ok(Math.hypot(p.x-expected.x,p.y-expected.y)<.01)
+      assert.ok(!game.solid(p.x,p.y-1))
+    }
+    until(game,()=>p.ground)
+    assert.deepEqual([p.x,p.y,p.hp,s.phase,s.item,p.ammo[ROPE],s.stamina],
+      [x,y,100,'aim',0,1,maxStamina-jumpCost])
+  }
+})
+
+test('A long direct pull has time to complete at 1200 units and rejects a closer-than-minimum target', () => {
+  const {game,p,command} = crossing()
+  game.mask.fill(0)
+  for (const x of [314,315,1455]) game.mask[522*game.width+x] = 1
+  assert.equal(game.placement(314,522,ROPE),null)
+  assert.equal(game.placement(315,522,ROPE).x,315)
+  game.mask.fill(0)
+  game.mask[522*game.width+1455] = 1
+  command('place',1455,522)
+  until(game,()=>p.ground || !p.hp)
+  assert.ok(p.hp===100 && Math.abs(p.x-1455)<1)
+})
+
+test('An uphill start lifts off before moving left and a near miss on a cliff face catches the lip', () => {
+  for (const [map,x,offset] of [[1,195,0],[Tide.EMBER,1195,24]]) {
+    const game = Tide.make({...Tide.openingMatch,map,humans:6})
+    const {s,command} = game, p = s.players[0], y = game.heights[x]
+    command('select',ROPE)
+    command('place',x,y+offset)
+    assert.ok(s.rope?.lift)
+    until(game,()=>p.ground || !p.hp)
+    assert.deepEqual([p.x,p.y,p.hp,s.item],[x,y,100,0])
+  }
+})
+
+test('An arc clears a low wall, respects a ceiling and validates the live route again on click', () => {
+  const {game,p,s,command} = crossing()
+  const {mask,width} = game
+  for (let y=332;y<540;y++) mask[y*width+400]=1
+  const spot = game.placement(700,375,ROPE)
+  assert.ok(spot.lift && spot.x===700)
+  // Enclose the starting side, leaving the cursor on the same exposed ledge.
+  mask.fill(1,320*width,320*width+525)
+  const blocked = game.placement(700,375,ROPE)
+  assert.ok(blocked.x<401 && !blocked.lift)
+  command('place',700,375)
+  assert.deepEqual(s.rope,{...blocked,ticks:0})
+  assert.equal(p.ammo[ROPE],1)
+})
+
+test('Early release on an arc keeps momentum and stops following the preview', () => {
+  const game = Tide.make({...Tide.openingMatch,map:Tide.EMBER,humans:6})
+  const {s,command} = game, p = s.players[0]
+  command('select',ROPE)
+  command('place',1356,game.heights[1356])
+  assert.ok(s.rope.lift)
+  until(game,()=>s.rope.ticks===80)
+  const x = p.x
+  command('jump')
+  game.tick()
+  assert.ok(!s.rope && p.x>x && !p.ground && s.item===0)
+  assert.equal(s.stamina,maxStamina-jumpCost)
 })

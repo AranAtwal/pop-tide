@@ -55,27 +55,24 @@ async function main() {
     const from = await a.evaluate(()=>who().x)
     await a.keyboard.press('8')
     await both(p=>p.waitForFunction(()=>s.item===Tide.ROPE))
+    await a.mouse.click(1240,400)
     const ledge = await a.evaluate(()=>{
-      function crossing(game) {
-        const p = game.s.players[0]
-        for (let d = 520; d >= 210; d -= 5) {
-          for (const sign of [-1,1]) {
-            const x = Math.round((p.x + sign*d)*.4)
-            const y = Math.ceil(game.heights[Math.floor(x/.4)]*.4)
-            const anchor = game.placement(x/.4, y/.4, Tide.ROPE)
-            if (anchor && Math.abs(anchor.x-p.x) > 200 && Math.abs(anchor.y-y/.4) < 10)
-              return [x, y]
-          }
-        }
+      // Find a landing on the opposite half of this room's random ridge.
+      for (let d = 1080; d >= 800; d -= 10) {
+        const x = Math.round((who().x+d)*.4)
+        const y = Math.ceil(game.heights[Math.floor(x/.4)]*.4)
+        const anchor = game.placement(x/.4, y/.4, Tide.ROPE)
+        if (anchor?.lift) return { x, y, anchor }
       }
-      return crossing(game)
     })
     assert.ok(ledge)
-    await a.mouse.click(...ledge)
-    await b.waitForFunction(()=>!!s.rope)
+    await a.mouse.click(ledge.x,ledge.y)
+    await b.waitForFunction(()=>!!s.rope?.lift)
+    assert.deepEqual(await b.evaluate(()=>{const {ticks,...route}=s.rope;return route}),ledge.anchor)
     await a.reload()
     await both(p=>p.waitForFunction(()=>ready && round===1 && !s.rope && who().ground && who().ammo[Tide.ROPE]===1))
-    assert.ok(await a.evaluate(x=>myTurn() && who().hp===100 && Math.abs(who().x-x)>175 && s.item===0,from))
+    assert.ok(await a.evaluate(x=>myTurn() && who().hp===100 && who().x-x>=799 && s.item===0,from))
+    assert.ok(await a.evaluate(x=>Math.abs(who().x-x)<3,ledge.anchor.x))
     assert.deepEqual(await layout(a),await layout(b))
     await a.keyboard.press('9')
     await both(p=>p.waitForFunction(()=>s.item===Tide.SNIPER))
