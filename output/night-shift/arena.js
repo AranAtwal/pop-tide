@@ -17,7 +17,7 @@ const Tide = (() => {
     : { width: W, height: H, sea }
   const demoMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const openingMatch = { ...demoMatch, map: CORAL }
-  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, SNIPER = 7, BAT = 8
+  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, SNIPER = 7, BAT = 8, GOLF = 9
   // Keep the original 188 ticks to full power and the 65.525% opening
   // practice shot at tick 117. Run the same exponential curve backwards.
   const chargeTicks = 188, chargeCurve = 0.957606255
@@ -55,6 +55,7 @@ const Tide = (() => {
     ['Air Strike', 'Click to drop five bombs in a row from above.'],
     ['Sniper Rifle', 'Charge for more damage and stronger recoil.'],
     ['Baseball Bat', 'Move close. Aim and charge to launch a player.'],
+    ['Golf Club', 'Face a nearby player. Charge for a long, high launch.'],
   ]
   // Each speed is in world pixels per second. Use the same profile for preview,
   // launch, AI evaluation and live impact.
@@ -67,16 +68,19 @@ const Tide = (() => {
     { gravity: 980, wind: 0, radius: 46, damage: 29, kick: 78, lift: 167 },
     { speed: 5400, gravity: 0, wind: 0, radius: 10, damage: 80, recoil: 395 },
     { reach: 90, arc: 60, damage: 36, kick: 480, lift: 300, contact: 15, duration: 42 },
+    { reach: 90, arc: 60, damage: 16, speed: 880, loft: 52, contact: 15, duration: 42 },
   ]
-  const charges = item => item === 0 || item === 1 || item === SNIPER || item === BAT
+  const clubs = [BAT, GOLF]
+  const isSwing = item => clubs.includes(item)
+  const swingAim = (item,angle) => item === GOLF ? 0 : angle
+  const charges = item => item === 0 || item === 1 || item === SNIPER || isSwing(item)
   const rifleDamage = power => Math.round(weapons[SNIPER].damage * power)
-  const batDamage = power => Math.round(weapons[BAT].damage * (1 + 2*power) / 3)
+  const swingDamage = (item,power) => Math.round(weapons[item].damage * (1 + 2*power) / 3)
   const damageRange = item => 17 + weapons[item].radius * 1.6
   // -1 means unlimited. Zero means no starting ammo. An item with zero
   // ammo is only available if a supply source explicitly offers it.
   const defaultRules = {
-    // The earlier rope trial also had nine slots, with different meanings.
-    version: 3, ammo: [-1, 3, 1, 2, 2, 1, 1, 1, 2],
+    version: 4, ammo: [-1, 3, 1, 2, 2, 1, 1, 1, 2, 1],
     nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
     every: 3, health: true, bundle: [1, 2],
   }
@@ -733,12 +737,11 @@ const Tide = (() => {
       }
       if (p.ammo[s.item] > 0) p.ammo[s.item]--
       p.last = p.lastPower[s.item] = s.power
-      if (s.item === BAT) {
+      if (isSwing(s.item)) {
         s.swing = 0
-        // Aim steers the launch. Animate the barrel through the target's
-        // actual position even when the player has angled the launch up.
-        const target = batTarget(p)
-        s.contactAngle = target ? Math.atan2(p.y-target.y,Math.abs(target.x-p.x)) : p.angle*Math.PI/180
+        // Meet the target even when the launch is angled above it.
+        const target = swingTarget(p)
+        s.contactAngle = target ? Math.atan2(p.y-target.y,Math.abs(target.x-p.x)) : swingAim(s.item,p.angle)*Math.PI/180
         beginFlight(p, 0)
         return
       }
@@ -774,39 +777,45 @@ const Tide = (() => {
     }
     // Preview, bots and contact use the same forward sector. A nearby
     // teammate can take the swing and even a thin wall blocks it.
-    function batTarget(p, dir = p.dir, angle = p.angle) {
-      const bat = weapons[BAT]
+    function swingTarget(p, dir = p.dir, angle = p.angle, item = s.item) {
+      if (!isSwing(item)) return null
+      const club = weapons[item]
+      angle = swingAim(item,angle)
       let target = null, nearest = Infinity
       for (const q of players) {
         if (!q.hp || p === q) continue
         const forward = (q.x - p.x)*dir, up = p.y - q.y
         const distance = Math.hypot(forward, up)
-        if (forward < 0 || distance > bat.reach || distance >= nearest) continue
-        if (distance && Math.abs(Math.atan2(up, forward)*180/Math.PI - angle) > bat.arc) continue
+        if (forward < 0 || distance > club.reach || distance >= nearest) continue
+        if (distance && Math.abs(Math.atan2(up, forward)*180/Math.PI - angle) > club.arc) continue
         if (!exposed(p.x, bodyY(p), q)) continue
         target = q
         nearest = distance
       }
       return target
     }
-    function swingBat() {
-      const p = active(), target = batTarget(p)
+    function swingImpact() {
+      const p = active(), target = swingTarget(p)
       if (!target) {
         s.result = 'MISS'
         return
       }
-      const bat = weapons[BAT], power = p.last
-      const angle = p.angle * Math.PI / 180
+      const club = weapons[s.item], power = p.last
+      const angle = (club.loft ?? p.angle) * Math.PI / 180
       const strength = .3 + .7*power
-      event('smack', target.x, bodyY(target), power, players.indexOf(target))
-      directHit(target, batDamage(power))
+      event('smack', target.x, bodyY(target), power, players.indexOf(target), {item:s.item})
+      directHit(target, swingDamage(s.item,power))
       if (!target.hp) return
       // Give the initial launch more speed than a blast. Subsequent
       // bounces, collisions and skids use the normal impact limits.
       beginKnockback(target)
       target.ground = false
-      target.vx = p.dir * Math.cos(angle) * bat.kick * strength * (opening() ? .6 : 1)
-      target.vy = -Math.max(65, 165 + bat.lift*Math.sin(angle)) * strength
+      const drive = s.item === GOLF
+      target.vx = p.dir * Math.cos(angle) * (drive ? club.speed : club.kick) * strength * (opening() ? .6 : 1)
+      target.vy = -(drive ? club.speed*Math.sin(angle) : Math.max(65, 165 + club.lift*Math.sin(angle))) * strength
+      // Only the drop below the tee adds fall damage. A second impact
+      // clears takeoff as usual, and a drive into the sea is still lethal.
+      if (drive) target.takeoff = target.y
     }
     // A rifle round stops at its first contact. There is no blast radius,
     // so an opponent behind a thin wall is safe until a later shot.
@@ -1359,8 +1368,9 @@ const Tide = (() => {
         return { dir, x, y }
       }
     }
+    const canSwing = p => clubs.some(i=>p.ammo[i])
     function needsApproach(p) {
-      return (p.ammo[DYNAMITE] || p.ammo[BAT]) && !p.ammo[0] && !p.ammo[1] && !p.ammo[SHOTGUN] && !p.ammo[AIRSTRIKE] && !p.ammo[SNIPER]
+      return (p.ammo[DYNAMITE] || canSwing(p)) && !p.ammo[0] && !p.ammo[1] && !p.ammo[SHOTGUN] && !p.ammo[AIRSTRIKE] && !p.ammo[SNIPER]
     }
     function walkGoal(p) {
       let best = -Infinity,
@@ -1369,7 +1379,7 @@ const Tide = (() => {
       // With no ranged attack, close the gap on walkable land and reserve
       // enough stamina to leave the blast. Don't chase across open water.
       const approach = needsApproach(p)
-      const budget = approach ? s.stamina - (p.ammo[BAT] ? 0 : 180) : Math.min(84, s.stamina)
+      const budget = approach ? s.stamina - (canSwing(p) ? 0 : 180) : Math.min(84, s.stamina)
       for (const dir of [1, -1]) {
         let y = p.y
         for (let d = 0; d <= budget; d += 3) {
@@ -1389,8 +1399,8 @@ const Tide = (() => {
             const gap = Math.abs(near.x - x)
             const canPlant = p.ammo[DYNAMITE] && gap > 40 && gap < 80 &&
               Math.abs(near.y - y) < 45 && retreatPath({ x, y }, Math.sign(x - near.x), s.stamina - d)
-            const canSwing = p.ammo[BAT] && Math.hypot(gap,near.y-y) <= weapons[BAT].reach
-            score += canPlant || canSwing ? 80 - Math.abs(gap - 54) : -68
+            const withinReach = clubs.some(i=>p.ammo[i] && Math.hypot(gap,near.y-y) <= weapons[i].reach)
+            score += canPlant || withinReach ? 80 - Math.abs(gap - 54) : -68
           }
           if (s.crates.some(c => Math.abs(x - c.x) < 24 && Math.abs(c.y - y) < 220)) score += 90
           if (score > best) {
@@ -1450,9 +1460,9 @@ const Tide = (() => {
           choices.push({ item: SHOTGUN, angle, dir, power: 1 })
         }
         if (s.secondShell) continue
-        if (p.ammo[BAT] && distance <= weapons[BAT].reach) {
+        for (const item of clubs) if (p.ammo[item] && distance <= weapons[item].reach) {
           const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI
-          choices.push({item:BAT, angle:clamp(30,angle-50,angle+50), dir, power:.94})
+          choices.push({item, angle:weapons[item].loft ?? clamp(30,angle-50,angle+50), dir, power:.94})
         }
         if (p.ammo[SNIPER]) {
           const angle = Math.atan2(-dy - 2, Math.abs(dx)) * 180 / Math.PI
@@ -1495,11 +1505,12 @@ const Tide = (() => {
     }
     function evaluate(p, choice) {
       const { item, angle, dir, power } = choice
-      if (item === BAT) {
-        const target = batTarget(p,dir,angle)
+      if (isSwing(item)) {
+        const target = swingTarget(p,dir,angle,item)
         if (!target || allied(p,target)) return {risk:1,score:0}
         const ledge = !supported(target.x + dir*130,target.y,100)
-        return {risk:0,score:Math.min(target.hp,batDamage(power)) + (ledge ? 50 : 24)}
+        const bonus = item === GOLF ? (ledge ? 76 : 31) : (ledge ? 50 : 24)
+        return {risk:0,score:Math.min(target.hp,swingDamage(item,power)) + bonus}
       }
       const risksAlly = shot => p.team != null && players.some(q =>
         q !== p && q.hp && allied(p,q) && damageAt(item, blastDistance(q, shot)) > 0)
@@ -1671,9 +1682,9 @@ const Tide = (() => {
           plan = null
         }
       } else if (s.phase === 'fly') {
-        if (s.item === BAT) {
-          if (++s.swing === weapons[BAT].contact) swingBat()
-          if (s.swing >= weapons[BAT].duration) settle()
+        if (isSwing(s.item)) {
+          if (++s.swing === weapons[s.item].contact) swingImpact()
+          if (s.swing >= weapons[s.item].duration) settle()
           return
         }
         if (s.retreat > 0 && (s.retreat -= dt) <= 0) stopRetreat()
@@ -1705,7 +1716,7 @@ const Tide = (() => {
       mask,
       heights,
       solid,
-      batTarget,
+      swingTarget,
       placement,
       command,
       tick,
@@ -1718,7 +1729,7 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, charges, rifleDamage, batDamage,
+  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, charges, rifleDamage, isSwing, swingAim, swingDamage,
     defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

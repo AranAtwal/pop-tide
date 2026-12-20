@@ -1,28 +1,28 @@
 // The lobby owns the applied settings. This modal owns an isolated draft.
 // Only the values travel to the server. Preset names stay in this browser.
 night.rules = (() => {
-  const key = 'pop-tide.rules.v3'
+  const key = 'pop-tide.rules.v'+Tide.defaultRules.version
   function readPresets() {
-    const current = localStorage.getItem(key)
-    // Keep the original presets intact for the parked playtest. In the
-    // nine-slot format the rope occupied index 7 and the rifle index 8.
-    const previous = current === null ? localStorage.getItem('pop-tide.rules.v2') : null
-    const entries = JSON.parse(current ?? previous ?? localStorage.getItem('pop-tide.rules.v1') ?? '[]')
+    // Keep originals intact. Only v1 can contain the retired rope trial.
+    let version = Tide.defaultRules.version
+    let data = localStorage.getItem(key)
+    while (data === null && version > 1) data = localStorage.getItem('pop-tide.rules.v'+(--version))
+    const entries = JSON.parse(data ?? '[]')
     if (!Array.isArray(entries)) return []
-    if (current === null) for (const entry of entries) {
+    if (version < Tide.defaultRules.version) for (const entry of entries) {
       const r = entry?.rules
       if (!Array.isArray(r?.ammo)) continue
-      if (r.ammo.length === 7) r.ammo.push(0)
-      else if (previous === null && r.ammo.length === 9 && Array.isArray(r.gold) && Array.isArray(r.bundle)) {
+      if (version === 1 && r.ammo.length === 9 && Array.isArray(r.gold) && Array.isArray(r.bundle)) {
         const remap = i => i === 8 ? Tide.SNIPER : i
         r.ammo.splice(7,1)
         r.nearby = r.nearby === 7 ? -1 : remap(r.nearby)
         for (const pool of ['gold','bundle']) r[pool] = r[pool].filter(i=>i!==7).map(remap)
         if (!r.health && !r.bundle.length) r.every = 0
       }
-      // Older presets keep exactly their chosen gear. The bat starts off.
-      if (r.ammo.length === 8) {
-        r.ammo.push(0)
+      // Keep prior equipment and supply choices. New items start off.
+      const slots = {1:[7,8], 2:[8], 3:[9]}
+      if (slots[version]?.includes(r.ammo.length)) {
+        while (r.ammo.length < items.length) r.ammo.push(0)
         r.version = Tide.defaultRules.version
       }
     }
@@ -96,7 +96,7 @@ night.rules = (() => {
       $('every').value = r.every
       $('health').checked = r.health && !!r.every
       $('health').disabled = !editing || !r.every
-      const melee = [Tide.DYNAMITE,Tide.BAT]
+      const melee = [Tide.DYNAMITE,Tide.BAT,Tide.GOLF]
       $('gear-tip').textContent = melee.some(i=>r.ammo[i]) && !r.ammo.some((n,i)=>n && Tide.weapons[i] && !melee.includes(i)) ?
         'For close combat with bots, try Hollow Hills. Bots need a walkable route to their target.' :
         'One shotgun use gives two shots. Each crate item adds one use.'

@@ -172,7 +172,7 @@ test('When the incoming player drowns, the tide rises once and their surviving t
 
 test('A bot passes a blocked shotgun shot, then attacks when the blocker is an enemy', () => {
   for (const ally of [true,false]) {
-    const rules = {version:Tide.defaultRules.version,ammo:[0,0,0,0,-1,0,0,0,0],nearby:-1,gold:[],every:0,health:false,bundle:[]}
+    const rules = {version:Tide.defaultRules.version,ammo:[0,0,0,0,-1,0,0,0,0,0],nearby:-1,gold:[],every:0,health:false,bundle:[]}
     const game = match(ally ? [0,0,1] : [0,1,1],{humans:0,rules})
     game.mask.fill(0)
     game.mask.fill(1,500*game.width)

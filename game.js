@@ -379,7 +379,7 @@ $('fullscreen').onclick = () =>
 items.forEach(([name, hint], i) => {
   const button = document.createElement('button')
   button.innerHTML =
-    '<small>' + (i + 1) + '</small><b></b><canvas width="96" height="96"></canvas>' + name
+    '<small>' + ((i + 1) % 10) + '</small><b></b><canvas width="96" height="96"></canvas>' + name
   button.onclick = () => select(i)
   button.onmouseenter = () => (tip = hint)
   button.onmouseleave = () => (tip = '')

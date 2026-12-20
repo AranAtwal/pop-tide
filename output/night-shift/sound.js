@@ -96,6 +96,10 @@ night.voice = (() => {
       // Air rush peaks just before contact, even when the bat misses.
       hit('noise',420,2340,.19,.38,0,.096)
       hit('noise',1480,320,.17,.34,.085,.032)
+    }else if(item===Tide.GOLF){
+      hit('noise',360,3400,.21,.42,0,.106)
+      hit('sine',520,1570,.192,.075,.014,.087)
+      hit('noise',2200,470,.16,.25,.111,.016)
     }else if(item===Tide.SNIPER){
       // A single sharp report, a distant reply, then a metallic bolt.
       hit('noise',10900,2300,.071,.62)
@@ -181,7 +185,13 @@ night.voice = (() => {
     const {k,v,player}=e
     if(k==='fire')launch(v)
     else if(k==='pop')detonate(state.item)
-    else if(k==='smack'){
+    else if(k==='smack'&&e.item===Tide.GOLF){
+      // A bright ping with a longer ringing overtone on a clean strike.
+      clink(1820,1.16)
+      hit('sine',2890,2840,.42,.091)
+      hit('triangle',458,120,.12,.21)
+      hit('sine',183,77,.19,.33,.004)
+    }else if(k==='smack'){
       // Short wooden crack, hollow knock and a low body thump.
       hit('noise',7700,1500,.061,.57)
       hit('sine',1230,1110,.092,.17)

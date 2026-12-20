@@ -2,7 +2,7 @@
 ;(() => {
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
-  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,BAT,raid}=Tide
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,GOLF,isSwing,raid}=Tide
   const {backdrop}=night
   const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
@@ -11,7 +11,7 @@
   function openingShot(item){
     const demo=Tide.make(s.map===solo.map?solo:Tide.demoMatch),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
     cmd('select',item)
-    if(item===BAT){
+    if(isSwing(item)){
       // Bring one player within reach only in the isolated sample.
       const target=st.players[1]
       target.x=p.x+55
@@ -28,7 +28,7 @@
     let eventID=0
     for(let i=1;i<960;i++){
       demo.tick()
-      if(item===BAT&&i===188)cmd('fire')
+      if(isSwing(item)&&i===188)cmd('fire')
       if(item<2&&i===117)cmd('fire')
       if(item===SNIPER && i===1){
         const target=st.players[st.map===Tide.CORAL?3:5]
@@ -199,7 +199,7 @@
         const st=f.state, p=st.players[st.turn], shots=st.shots
         const b=shots[Math.floor(shots.length/2)]
         followContacts(replay,st.players,f.events)
-        replay.zoom=st.item===BAT?1.92:st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
+        replay.zoom=isSwing(st.item)?1.92:st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
         const hit=!b&&impactTarget(replay,st.players)
         const goal=b?.item===AIRSTRIKE?{x:b.x,y:Math.max(game.height/4,b.y)}:
           b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:hit||st.players[replay.player]||st.changes.at(-1)||p
@@ -379,14 +379,15 @@
     if(!online||!st.dynamiteSide)return null
     return game.placement(p.x+st.dynamiteSide,p.y,DYNAMITE)
   }
-  function batGuide(st,{scale,left,top}){
-    const p=st.players[st.turn],bat=Tide.weapons[BAT]
-    if(st.item!==BAT||st.phase!=='aim'||!p.ground||p.prep||replay)return
-    const target=game.batTarget(p)
+  function swingGuide(st,{scale,left,top}){
+    const p=st.players[st.turn],club=Tide.weapons[st.item]
+    if(!isSwing(st.item)||st.phase!=='aim'||!p.ground||p.prep||replay)return
+    const target=game.swingTarget(p)
     const friendly=target&&p.team!=null&&p.team===target.team
     const ink=friendly?dangerRed:target?safeGreen:Y
-    const x=left+p.x*scale/2,y=top+(p.y-18)*scale/2,r=bat.reach*scale/2
-    const start=-Math.min(90,p.angle+bat.arc)*PI/180,end=-Math.max(-90,p.angle-bat.arc)*PI/180
+    const x=left+p.x*scale/2,y=top+(p.y-18)*scale/2,r=club.reach*scale/2
+    const center=Tide.swingAim(st.item,p.angle)
+    const start=-Math.min(90,center+club.arc)*PI/180,end=-Math.max(-90,center-club.arc)*PI/180
     // Keep the sector behind the characters and the direction arrow in front.
     const bg=backdrop
     bg.save()
@@ -398,7 +399,7 @@
     bg.restore()
     g.save()
     g.translate(x,y);g.scale(p.dir,1)
-    g.rotate(-p.angle*PI/180)
+    g.rotate(-(club.loft??p.angle)*PI/180)
     g.beginPath();g.moveTo(r+8,0);g.lineTo(r-2,-5);g.lineTo(r-2,5);g.closePath()
     g.lineWidth=3;g.strokeStyle=K;g.stroke();g.fillStyle=ink;g.fill()
     g.restore()
@@ -414,7 +415,7 @@
     return {target,friendly}
   }
   function aim(p,t,s,preview){
-    if(s.item===BAT)return
+    if(isSwing(s.item))return
     if(!p.ground || (p.walking&&s.item!==DYNAMITE) || p.prep) return
     if(!Tide.charges(s.item)&&s.item!==SHOTGUN){
       if(replay||(!myTurn()&&!preview))return
@@ -475,8 +476,8 @@
     const p=st.players[st.turn],rising=st.chargeDir>0
     const x=clamp(R(left+p.x*.5*scale)-57,3,683)
     let feet=R(top+p.y*.5*scale)
-    if(st.item===BAT)for(const q of st.players){
-      if(q.hp&&Math.hypot(q.x-p.x,q.y-p.y)<=Tide.weapons[BAT].reach)
+    if(isSwing(st.item))for(const q of st.players){
+      if(q.hp&&Math.hypot(q.x-p.x,q.y-p.y)<=Tide.weapons[st.item].reach)
         feet=Math.max(feet,R(top+q.y*.5*scale)+9)
     }
     const overlaps=y=>sight&&Math.abs(sight[0]-x-57)<66&&Math.abs(sight[1]-y-9)<19
@@ -555,7 +556,7 @@
       const escaping=i===st.turn&&st.retreat>0&&!p.bot
       const label=p.name+' '+p.hp
       const width=night.measure(label)
-      const offset=active&&(p.angle>46||st.item===BAT)&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||st.item===SHOTGUN)
+      const offset=active&&(p.angle>46||isSwing(st.item))&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||st.item===SHOTGUN)
         ? -(width/2+13)*p.dir:0
       const centre=R(left+p.x*.5*scale)
       if(centre<0||centre>800)continue
@@ -590,7 +591,8 @@
       const parts=contents.map(i=>'+1 '+items[i][0])
       if(item==null && health && healed)parts.unshift('+'+healed+' HP')
       const text=parts.join('  ') || 'Full health'
-      const w=night.measure(text,1)+14
+      const bold=night.measure(text,1)+14>796?0:1
+      const w=night.measure(text,bold)+14
       if(x<0||x>800||y<0||y>450)return
       x=clamp(x,w/2+2,798-w/2)
       for(let j=0;j<10;j++){
@@ -601,7 +603,7 @@
       y=Math.max(32,y)
       busy.push([x,y,w,18])
       plate(R(x-w/2),R(y-9),w,18)
-      print(text,x,y,pickup?safeGreen:Y,1,1)
+      print(text,x,y,pickup?safeGreen:Y,1,bold)
     }
     if(!replay&&!drag&&!st.power&&st.phase==='aim'){
       const box=boxes.find(b=>Math.abs(mouse.x/2-b.x)<=15*b.size&&Math.abs(mouse.y/2-b.y+13*b.size)<=13*b.size)
@@ -694,7 +696,7 @@
       rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
       if(inControl)rec.contact=null
       night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:impactPose(rec.pose,rec.contact),
-        swing:active&&st.item===BAT&&st.phase==='fly'?st.swing/Tide.weapons[BAT].duration:undefined,
+        swing:active&&isSwing(st.item)&&st.phase==='fly'?st.swing/Tide.weapons[st.item].duration:undefined,
         contactAngle:st.contactAngle,
         recoil:active&&(!rec.pose||st.item===SNIPER)?kick:0,land:rec.land,reduced,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
@@ -799,7 +801,7 @@
     }
     print(label,175,430,ink,1,0,1)
   }
-  function ui(st,t,bat){
+  function ui(st,t,swing){
     mapGuide(st)
     const p=st.players[st.turn],aiming=st.phase==='aim'
     const color=playerInk(p,st.turn)
@@ -828,7 +830,7 @@
     }
     print(p.name+(p.bot&&p.team==null?' / CPU':''),56,401,color,1,1,0)
     print('TURN '+(st.n+1),175,401,F,1,0,1)
-    print(Tide.charges(st.item)?Math.round(p.angle)+'°  '+power:items[st.item][0],56,414,F,1,0,0)
+    print(Tide.charges(st.item)?Math.round(Tide.weapons[st.item].loft??p.angle)+'°  '+power:items[st.item][0],56,414,F,1,0,0)
     if(Tide.charges(st.item)){
       rect(113,410,62,7,K);rect(114,411,60,4,'#49415b')
       if(meter)rect(114,411,60*meter,4,meter>.9?'#ff5141':'#a3f441')
@@ -852,20 +854,22 @@
     if(rise||st.tide<game.sea)print(rise?'TIDE RISING':'HIGH TIDE',400,28,Y,1,1)
     if(escaping)return escapeHud(st)
     if(aiming&&!p.bot) {
-      const title=[
+      const title=isSwing(st.item)?
+        (!swing?items[st.item][0]:!swing.target?items[st.item][0]+'  /  No target':
+          (swing.friendly?'Teammate  /  ':'In reach  /  ')+swing.target.name+
+          (st.power?'  /  '+Tide.swingDamage(st.item,st.power)+' damage':'')):[
         'Rocket Launcher  /  Explodes on impact','Grenade  /  3s fuse  /  No wind',
         'Blink  /  Teleport and end turn','Sprout  /  Grow a platform',
         st.secondShell?'Shotgun  /  One shell left':'Shotgun  /  Two shots',
         'Dynamite  /  4s fuse','Air Strike  /  Five bombs',
         st.power?'Sniper Rifle  /  '+Tide.rifleDamage(st.power)+' damage':'Sniper Rifle  /  Up to 80 damage',
-        !bat?'Baseball Bat':!bat.target?'Baseball Bat  /  No target':
-          (bat.friendly?'Teammate  /  ':'In reach  /  ')+bat.target.name+(st.power?'  /  '+Tide.batDamage(st.power)+' damage':'')
       ][st.item]
       const note=st.secondShell?title:tip||(st.practice&&st.item<2?'Practice aim':title)
-      print(note,400,fold?423:397,bat?.friendly?dangerRed:Y,1,1)
-      const hint=st.power&&st.item===BAT?'Hold to cycle power  /  Release to swing  /  Esc to cancel':
+      print(note,400,fold?423:397,swing?.friendly?dangerRed:Y,1,1)
+      const hint=st.power&&isSwing(st.item)?'Hold to cycle power  /  Release to swing  /  Esc to cancel':
         st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
-        st.item===BAT?(bat?.target?'Aim to launch  /  Hold to charge  /  Release to swing':'Move close and aim  /  A miss costs a swing'):
+        st.item===GOLF?(swing?.target?'Face left or right  /  Hold to drive farther  /  Release to swing':'Move close and face a player  /  A miss costs a swing'):
+        isSwing(st.item)?(swing?.target?'Aim to launch  /  Hold to charge  /  Release to swing':'Move close and aim  /  A miss costs a swing'):
         st.item===SNIPER?'Hold to charge damage and recoil  /  Fire down to launch yourself':
         !st.stamina&&st.item===DYNAMITE?'No stamina to retreat  /  Click to plant anyway':
         !st.stamina?'Out of stamina  /  Aim and fire or press P to pass':
@@ -882,7 +886,7 @@
       let msg=st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
       if(st.phase==='settle'&&next!==-1)msg='NEXT  '+(p.team==null?'':night.teams.kits[st.players[next].team].name+' / ')+st.players[next].name
       if(st.result==='FALL')msg='FALL  /  TURN ENDED    '+msg
-      if(st.item===BAT&&st.result==='MISS')msg='MISS  /  '+msg
+      if(isSwing(st.item)&&st.result==='MISS')msg='MISS  /  '+msg
       if(stopped)msg='FALL  /  RETREAT ENDED'
       if(st.lost.length)msg=st.lost.join(' + ')+' out!'
       print(msg,400,424,Y,1,1)
@@ -915,6 +919,14 @@
     if(flying&&auto){
       left=R(clamp(left,35-b.x*.5*zoom,765-b.x*.5*zoom))
       top=R(clamp(top,65-b.y*.5*zoom,377-b.y*.5*zoom))
+    }
+    // A drive off a high ridge can carry the player above the island
+    // texture. Ease in extra sky at the apex, including during replays.
+    if(auto&&st.item===GOLF&&st.phase!=='aim'){
+      for(const p of st.players)if(p.hp&&p.knocked){
+        const gap=42-(top+(p.y-48)*.5*zoom)
+        if(gap>-32)top+=R(gap>=32?gap:(gap+32)**2/128)
+      }
     }
     return {scale:zoom,left,top}
   }
@@ -984,7 +996,7 @@
     if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
     else if(preview)dangerRing(preview,camera)
     const boxes=supplies(st,t,camera)
-    const bat=batGuide(st,camera)
+    const swing=swingGuide(st,camera)
     g.save();g.translate(left,top);g.scale(scale,scale)
     backdrop.save();backdrop.translate(left,top);backdrop.scale(scale,scale)
     explosions(d)
@@ -1059,12 +1071,12 @@
     const b=st.shots[0]
     if(b&&b.item!==AIRSTRIKE&&b.y*scale/2+top<0)
       print('^ '+R(-top*2/scale-b.y),clamp(left+b.x*scale/2,25,775),34,Y,1,1)
-    ui(st,t,bat)
+    ui(st,t,swing)
     ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
   }
   function reviewLabel(){
     if(!clip?.example)return 'Replay  [R]'
-    return s.item===BAT?'Watch swing  [R]':'Watch shot  [R]'
+    return isSwing(s.item)?'Watch swing  [R]':'Watch shot  [R]'
   }
   window.paintGame=function(t,d){
     if(activeGame!==game){

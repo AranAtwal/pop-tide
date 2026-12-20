@@ -40,7 +40,7 @@ async function localRooms(t) {
 }
 
 const custom = {
-  version: Tide.defaultRules.version, ammo: [0, 6, 1, 2, -1, 1, 0, 0, 0],
+  version: Tide.defaultRules.version, ammo: [0, 6, 1, 2, -1, 1, 0, 0, 0, 2],
   nearby: -1, gold: [], every: 0, health: false, bundle: [],
 }
 

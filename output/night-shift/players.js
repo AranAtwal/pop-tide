@@ -64,6 +64,17 @@
       line(1,-4,6,-9,F)
       line(2,-7,5,-4,'#ec3738',2)
       line(-8,6,-7,7,F);line(-6,4,-5,5,F)
+    }else if(i===Tide.GOLF){
+      // Teal wrap, long steel shaft and a grooved iron with a high toe.
+      line(-9,-10,1,7,K,4);line(-10,-11,-7,-6,K,6)
+      line(-8,-9,2,8,'#7593bb',2);line(-8,-9,2,8,F)
+      line(-9,-10,-6,-5,'#18d7b1',4);line(-9,-10,-6,-5,'#b6ffdb')
+      line(-8,-6,-5,-8,K)
+      rect(0,4,11,7,K);rect(4,1,7,9,K);rect(7,0,4,10,K)
+      rect(1,5,9,5,'#5b84bb');rect(5,2,5,7,'#9eeaff')
+      line(1,6,8,1,F,2);rect(2,8,7,1,'#b4fcff')
+      rect(6,5,3,1,'#5b84bb');rect(5,7,4,1,'#5b84bb')
+      cross(6,-5,'#96ffef',3);cross(6,-5,F,1)
     }else if(i===Tide.SNIPER){
       // Long fluted barrel and oversized blue optic above a violet chassis.
       rect(-10,-2,22,4,K);rect(2,-1,9,1,'#caebff')
@@ -322,12 +333,50 @@
     line('M10.75 -5.42Q11.43 -6.01 12 -4.85',.87,l)
     c.restore()
   }
-  const batContact=Tide.weapons[Tide.BAT].contact/Tide.weapons[Tide.BAT].duration
-  function bat(p,power,swing,colors,reduced,contactAngle){
+  function golfClub(power,before,after,colors,reduced,aim){
+    // Sweep through depth on the downswing. The shaft foreshortens as
+    // it passes the feet, then lifts through contact into a high finish.
+    const side=-cos(PI*(1-before)**.7)
+    const pitch=(.38+.63*power)*Math.max(-side,0)-.10*(1-side*side)
+      +Math.max(side,0)*(aim+(1.52-aim)*after)
+    const dx=side*cos(pitch),dy=-sin(pitch)
+    const x=12*dx,angle=Math.atan2(dy,dx)
+    const length=25*Math.hypot(dx,dy)
+    // Skim the grass at the feet, but allow contact downhill.
+    const toe=(length+7)*sin(angle)+Math.max(-8*cos(angle),3*cos(angle))
+    const y=Math.min(1+12*dy,10-toe+Math.max(0,-45*sin(aim))*Math.max(0,side))
+    forearm(x,y,colors[1])
+    forearm(x+5*cos(angle),y+5*sin(angle),colors[1])
+    if(!reduced&&before<.28&&after<1){
+      c.save()
+      // Keep the trail above the ground on level swings.
+      c.beginPath();c.rect(-56,-60,112,70+Math.max(0,40*dy));c.clip()
+      c.translate(x,y);c.rotate(angle)
+      c.globalAlpha*=(1-before/.28)*(1-after**4)
+      flat('M24 0Q24 19 1 28Q29 24 29 0Z','#43fff4ab')
+      line('M27 3Q26 19 9 25M22 6Q21 15 11 20',1.2,shine)
+      c.restore()
+    }
+    c.save();c.translate(x,y);c.rotate(angle)
+    joint(6,0,length,0,3.3,K)
+    joint(6,0,length,0,1.55,'#bafdff')
+    shape('M-4 -1.9H9V1.9H-4Z','#18d7b1')
+    line('M-3 -1L-2 1M7 -1L8 1',1,shine)
+    hand(5,0,colors)
+    grip(0,0,colors,true)
+    c.translate(length,0)
+    shape('M-3 1L-2 -2L1 -7Q2 -9 5 -8L7 -7L6 1Q5 3 3 3H0Z','#a4ebff')
+    flat('M-2 1L5 0L6 -7L5 1L4 2H0Z','#5178b8')
+    line('M-1 -1L2 -7H4',1.45,shine)
+    line('M2 -2H4M3 -4H4.5',.9,'#5178b8')
+    c.restore()
+  }
+  function swingWeapon(p,item,power,swing,contact,colors,reduced,contactAngle){
+    const before=1-Math.min(1,swing/contact)**2
+    const after=1-(1-clamp((swing-contact)/.48,0,1))**3
+    if(item===Tide.GOLF)return golfClub(power,before,after,colors,reduced,contactAngle??0)
     const aim=contactAngle??p.angle*PI/180
     // At contact the grip and sweet spot share the ray from (p.x,p.y-18).
-    const before=1-Math.min(1,swing/batContact)**2
-    const after=1-(1-clamp((swing-batContact)/.48,0,1))**3
     const ready=1.23+.34*p.angle*PI/180+.48*power
     const angle=aim+(ready-aim)*before-(.25+.46*Math.max(0,aim))*after
     const x=14*before+12*cos(angle)*(1-before)
@@ -640,10 +689,12 @@
   c=ctx
   night.actor=function(p,i,t,state){
     const {active,walking,running,alarm,hurt,pose,land,reduced,look,phase,item}=state
-    const batting=active&&item===Tide.BAT,stroke=batting?state.swing:null
+    const batting=active&&Tide.isSwing(item),stroke=batting?state.swing:null
+    const timing=batting?Tide.weapons[item]:null
+    const strike=timing?timing.contact/timing.duration:1
     const recoil=batting?0:state.recoil
     const power=stroke==null?state.charge:p.last
-    const charge=power*Math.max(0,1-(stroke??0)/batContact)
+    const charge=power*Math.max(0,1-(stroke??0)/strike)
     const contact=pose?.contact,crush=pose?.squash||0
     const colors=paletteFor(i,p.team)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
@@ -682,7 +733,7 @@
     else if(p.knocked&&p.ground)c.rotate(-.32*Math.sign(p.vx))
     c.scale(dir,1)
 
-    if(armed&&batting)bat(p,power,stroke??0,colors,reduced,stroke==null?null:state.contactAngle)
+    if(armed&&batting)swingWeapon(p,item,power,stroke??0,strike,colors,reduced,stroke==null?null:state.contactAngle)
     else if(armed)equipment(p,item,aim,charge,recoil,colors)
     boots(p,walking,stride,rolling,kick,colors[1])
     const lean=running?2.4:walking?1:stroke!=null&&!reduced?1.7*sin(PI*stroke):0

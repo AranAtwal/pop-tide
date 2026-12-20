@@ -4,6 +4,44 @@ const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const assert = require('node:assert/strict')
 
+async function checkHighDrive(page) {
+  // A full drive off this ridge reaches y=7. Inspect the actual actor
+  // transform at the top of the arc both live and in the recorded replay.
+  await page.evaluate(()=>{
+    start({count:2,humans:2,seed:0,map:2,time:35})
+    const draw = night.actor
+    window.highDrive = {live:[],replay:[]}
+    night.actor = (p,i,t,state)=>{
+      if (i===1 && p.knocked && p.y<30) {
+        const view = document.querySelector('main.reviewing') ? 'replay' : 'live'
+        const m = ctx.getTransform()
+        highDrive[view].push(m.f + m.d*(p.y-48)/2)
+      }
+      draw(p,i,t,state)
+    }
+  })
+  await page.keyboard.press('3')
+  await page.mouse.click(1048,160)
+  await page.waitForFunction(()=>s.turn===1)
+  await page.keyboard.press('p')
+  await page.waitForFunction(()=>s.n===2 && s.phase==='aim')
+  await page.keyboard.press('0')
+  await page.evaluate(()=>{
+    game.command('aim',1,0)
+    game.command('charge','mouse')
+    for(let i=0;i<188;i++) game.tick()
+    game.command('fire')
+  })
+  await page.waitForFunction(()=>s.phase==='settle' && highDrive.live.length && s.players[1].y>100)
+  await page.keyboard.press('r')
+  await page.waitForFunction(()=>highDrive.replay.length && document.querySelector('main.reviewing'))
+  await page.waitForSelector('main.reviewing',{state:'detached',timeout:15000})
+  const {live,replay} = await page.evaluate(()=>highDrive)
+  assert.ok(Math.min(...live,...replay)>0,'Drive clipped by the top of the canvas')
+  await page.reload()
+  await page.waitForFunction(()=>!!window.paintGame)
+}
+
 async function test() {
   const server = spawn(process.execPath,[require.resolve('./server.cjs')],{
     env:{HOST:'127.0.0.1',PORT:'0'},stdio:['ignore','pipe','inherit']
@@ -21,14 +59,22 @@ async function test() {
     }
     await a.goto(site)
     await a.waitForFunction(()=>!!window.paintGame)
-    assert.equal(await a.locator('#tools button').count(),9)
+    assert.equal(await a.locator('#tools button').count(),10)
     assert.equal(await a.locator('#tools [aria-label="Grappling Rope"]').count(),0)
+    assert.equal(await a.textContent('#tools button:last-child small'),'0')
+    await a.keyboard.press('0')
+    assert.equal(await a.evaluate(()=>items[s.item][0]),'Golf Club')
+    await a.keyboard.press('r')
+    await a.waitForSelector('main.reviewing')
+    await a.waitForSelector('main.reviewing',{state:'detached',timeout:15000})
+    assert.deepEqual(await a.evaluate(()=>[s.n,s.started,who().ammo[Tide.GOLF],s.players[1].hp]),[0,false,1,100])
     await a.keyboard.press('9')
     assert.equal(await a.evaluate(()=>items[s.item][0]),'Baseball Bat')
     await a.keyboard.press('r')
     await a.waitForSelector('main.reviewing')
     await a.waitForSelector('main.reviewing',{state:'detached',timeout:15000})
     assert.deepEqual(await a.evaluate(()=>[s.n,s.started,who().ammo[Tide.BAT],s.players[1].hp]),[0,false,2,100])
+    await checkHighDrive(a)
     await a.keyboard.press('1')
     await a.keyboard.press('8')
     assert.equal(await a.evaluate(()=>items[s.item][0]),'Sniper Rifle')
@@ -88,6 +134,8 @@ async function test() {
     assert(await a.isDisabled('#apply-rules'))
     await a.selectOption('#ammo-4','-1')
     await a.selectOption('#ammo-6','0')
+    await a.selectOption('#ammo-9','3')
+    await a.check('#gold-9')
     await a.selectOption('#rule-time','60')
     await a.selectOption('#every','2')
     await a.uncheck('#health')
@@ -149,12 +197,25 @@ async function test() {
     assert.equal(await b.inputValue('#preset'),'')
     await b.selectOption('#ammo-7','3')
     assert.equal(await b.inputValue('#preset'),'Sharpshooter')
+    await b.click('#back-rules')
+    await b.evaluate(()=>{
+      const rules={version:3,ammo:[-1,3,1,2,2,1,1,1,2],nearby:8,gold:[8],every:3,health:true,bundle:[8]}
+      localStorage.setItem('pop-tide.rules.v3',JSON.stringify([{name:'Batter',time:35,rules}]))
+    })
+    await b.click('#show-rules')
+    await b.selectOption('#preset','Batter')
+    assert.equal(await b.inputValue('#ammo-8'),'2')
+    assert.equal(await b.inputValue('#ammo-9'),'off')
+    assert.equal(await b.inputValue('#nearby'),'8')
+    assert(await b.isChecked('#gold-8') && await b.isChecked('#bundle-8'))
     await b.goto(invite)
     await b.fill('#name','Guest')
     await b.click('#join')
     await b.click('#show-rules')
     assert.equal(await b.inputValue('#rule-time'),'60')
     assert.equal(await b.inputValue('#ammo-6'),'0')
+    assert.equal(await b.inputValue('#ammo-9'),'3')
+    assert(await b.isChecked('#gold-9'))
     assert.equal(await b.locator('#rulebook :is(input,select):enabled, #apply-rules').count(),0)
     await a.click('#open-vote')
     await a.click('.island[data-map="2"]')
@@ -169,7 +230,7 @@ async function test() {
     await a.click('#begin')
     for (const p of [a,b]) {
       await p.waitForFunction(()=>ready && round===1 && !document.querySelector('dialog[open]'))
-      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0,0]])
+      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0,0,0]])
     }
     const fire = () => a.locator('main > canvas').click({position:{x:675,y:230}})
     await fire()
