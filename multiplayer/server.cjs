@@ -35,6 +35,7 @@ const send = (client, data) => {
   if (client?.readyState === 1) client.send(JSON.stringify(data))
 }
 const isIsland = map => Number.isInteger(map) && map >= 0 && map < Tide.maps.length
+const isTurnTime = time => [20, 35, 60].includes(time)
 function tally(r) {
   const counts = Tide.maps.map(() => 0)
   for (const m of r.members) if (m.vote != null) counts[m.vote]++
@@ -158,6 +159,8 @@ ws.on('connection', (client, req) => {
         if (!m && (r.match || r.members.length >= 6)) return fail('Match started or room full.')
       } else {
         if (rooms.size >= 32) return fail('Please try later.')
+        const { time = 35, rules = Tide.defaultRules } = msg
+        if (!isTurnTime(time) || !Tide.validRules(rules)) return fail('Invalid match settings.')
         const id = randomBytes(16).toString('hex')
         r = {
           id,
@@ -168,7 +171,7 @@ ws.on('connection', (client, req) => {
           opts: {
             map: isIsland(msg.map) ? msg.map : 0,
             seed: Math.floor(Math.random() * 100000),
-            time: [20, 35, 60].includes(msg.time) ? msg.time : 35,
+            time, rules,
           },
         }
         rooms.set(id, r)
@@ -193,6 +196,13 @@ ws.on('connection', (client, req) => {
       return
     }
     if (m.client !== client) return
+    if (msg.type === 'rules') {
+      if (r.match || m !== r.leader || !isTurnTime(msg.time) || !Tide.validRules(msg.rules)) return
+      // Commit the entire draft together, leaving any ongoing island vote intact.
+      r.opts.time = msg.time
+      r.opts.rules = msg.rules
+      return info(r)
+    }
     if (!r.match && msg.type !== 'restart') return pickIsland(r, m, msg)
     if (r.selection.mode === 'voting') return
     if (msg.type === 'restart' && Date.now() - (r.lastStart || 0) < 1500) return fail('Try again in a moment.')

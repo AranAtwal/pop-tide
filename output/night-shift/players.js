@@ -132,8 +132,8 @@
     rect(x-1,y-14,2,7,'#ffdf94')
   }
   // Build the cases once. The face uses the same silhouette as the tray.
-  function supplyCase(item){
-    const pack=night.make(32,28),mixed=item==null,rare=!mixed&&item!==1
+  function supplyCase(item,rare=false,medical=true){
+    const pack=night.make(32,28),mixed=item==null
     const [lid,edge,side,face]=mixed?['#ff6660','#ffe3ac','#ab3241','#ffecd1']:
       rare?['#ffac19','#fff99d','#c15623','#ffe783']:['#19dcc8','#baffeb','#177994','#9cfbe6']
     night.target(pack)
@@ -149,8 +149,12 @@
     }
     rect(7,7,18,16,K);rect(9,6,14,18,K)
     rect(8,8,16,14,face);rect(10,7,12,16,face)
-    if(mixed){
+    if(mixed&&medical){
       rect(10,13,12,4,'#e0403a');rect(14,9,4,12,'#e0403a')
+    }else if(mixed){
+      // A parcel rather than a health cross for an ammo-only delivery.
+      rect(10,10,12,10,'#9d462c');rect(11,11,10,8,'#ef9b44')
+      rect(10,13,12,2,'#fff2ba');rect(15,10,2,10,'#fff2ba')
     }else{
       const size=item===AIRSTRIKE?16:18
       pack.drawImage(icons[item],16-size/2,15-size/2,size,size)
@@ -158,7 +162,8 @@
     night.target(screen)
     return pack.canvas
   }
-  const cases=icons.map((_,i)=>supplyCase(i)),resupply=supplyCase(null)
+  const cases=icons.map((_,i)=>supplyCase(i)),gold=icons.map((_,i)=>supplyCase(i,true))
+  const resupply=supplyCase(null),ammoDrop=supplyCase(null,false,false)
   function crateAt(c,x,y,size,t){
     const layer=night.backdrop
     layer.save()
@@ -168,7 +173,8 @@
       for(const d of [-1,1])for(let i=0;i<3;i++)
         line(d*12,-14+i*2,d*(22-2*i),-18+i*3+R(3*Math.sin(t*8)),F,2)
     }
-    layer.drawImage(c.item==null?resupply:cases[c.item],-16,-26)
+    const pack=c.item==null?(game.rules.health?resupply:ammoDrop):(c.contested?gold:cases)[c.item]
+    layer.drawImage(pack,-16,-26)
     if(c.contested){
       const flash=Math.sin(4*t+c.x)
       cross(13,-23,F,2+R(flash))

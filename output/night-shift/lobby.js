@@ -111,7 +111,7 @@ night.lobby = (() => {
   }
 
   function setup() {
-    const draft = {...opts, seed: Math.floor(Math.random()*100000)}
+    const draft = {...opts, rules:opts.rules || Tide.defaultRules, seed: Math.floor(Math.random()*100000)}
     const names = Tide.names.map((name,i) => opts.names?.[i] || name)
     let nickname = connectedName
     function form(privateRoom) {
@@ -126,6 +126,7 @@ night.lobby = (() => {
         '<div class="counts">'+field('count','Players',choices.map(n=>[n,n]),draft.count)+
         field('humans','On this PC',[],0)+'</div><div id="names"></div>'
       const actions = '<div class="time-field">'+icon('timer')+field('time','Turn length',times,draft.time)+'</div>' +
+        '<button id="show-rules"></button>' +
         (privateRoom ? '<button id="join" class="primary">Create room'+icon('arrow')+'</button>' :
         '<div class="play-actions"><button id="again">'+icon('restart')+'Restart</button>' +
         '<button class="primary" id="play">'+icon('play')+'New match</button></div>')
@@ -139,7 +140,16 @@ night.lobby = (() => {
         choose(Math.floor(Math.random() * maps.length))
         randomNotice()
       }
-      $('time').onchange = () => { draft.time = +$('time').value }
+      function refreshRules() {
+        $('time').value = draft.time
+        $('show-rules').textContent = 'Rules · ' + night.rules.summary(draft)
+      }
+      refreshRules()
+      $('time').onchange = () => { draft.time = +$('time').value; refreshRules() }
+      $('show-rules').onclick = () => night.rules.open(draft, changes => {
+        Object.assign(draft, changes)
+        refreshRules()
+      })
       if ($('room')) {
         $('room').onclick = () => { if (!privateRoom) form(true) }
         $('local').onclick = () => { if (privateRoom) form(false) }
@@ -147,7 +157,7 @@ night.lobby = (() => {
       if (privateRoom) {
         $('name').value = nickname
         $('name').oninput = () => { nickname = $('name').value }
-        $('join').onclick = () => joinRoom('', nickname, {map:draft.map, time:draft.time})
+        $('join').onclick = () => joinRoom('', nickname, {map:draft.map, time:draft.time, rules:draft.rules})
         $('name').onkeydown = e => { if (e.key === 'Enter') $('join').click() }
         $('name').focus()
         return
@@ -248,7 +258,7 @@ night.lobby = (() => {
     const settings = {...roomOpts, seed:roomOpts.seed ?? 0}
     if (!$('roster') || !!$('begin') !== host || cacheSeed !== settings.seed) {
       const side = '<div class="roster-title"><h2>Players</h2><span id="occupancy"></span></div>' +
-        '<div id="roster" aria-live="polite"></div><div class="turn-length">'+icon('timer')+settings.time+' seconds per turn</div>'
+        '<div id="roster" aria-live="polite"></div><button id="show-rules" aria-live="polite"></button>'
       const actions = '<div class="invitation"><input id="invite" aria-label="Room link" readonly>' +
         '<button id="copy">'+icon('link')+'<span>Copy link</span></button></div>' +
         '<button id="leave">Leave</button>' +
@@ -268,6 +278,8 @@ night.lobby = (() => {
         setTimeout(()=>{feedback.textContent='Copy link'},1800)
       }
       $('leave').onclick=leave
+      $('show-rules').onclick = () => night.rules.open(roomOpts,
+        host && roomOpts.rules ? changes => send({type:'rules', ...changes}) : null)
       if(host) $('begin').onclick=()=>send({type:'restart'})
       if ($('open-vote')) {
         $('random-island').onclick = () => send({type:'randomIsland'})
@@ -278,6 +290,9 @@ night.lobby = (() => {
       }
     }
     updateSelection(settings)
+    const label = (host ? 'Rules' : 'View rules') + ' · ' + night.rules.summary(settings) + ' · ' + settings.time + 's'
+    if ($('show-rules').textContent !== label) $('show-rules').textContent = label
+    night.rules.refresh(settings)
     // Don't rebuild portraits or re-announce the roster on every vote.
     const key = JSON.stringify([seat,roster])
     if ($('roster').dataset.key === key) return

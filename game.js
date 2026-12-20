@@ -391,6 +391,7 @@ items.forEach(([name, hint], i) => {
 // Reuse one set of local controls inside modal menus while the toolbar is inert.
 const volumeRow = mixer ? '<div class="volume-row">Master volume</div>' : ''
 function dialog(title, body, close = true) {
+  $('rulebook')?.close()
   release()
   tip = ''
   panel.classList.remove('lobby', 'joining')
@@ -558,13 +559,14 @@ function roomMenu() {
     .join('')
   dialog(
     'Private match',
-    list + '<p class="mini">The clock keeps running while this menu is open.</p>' +
+    list + '<button id="show-rules">View match rules</button><p class="mini">The clock keeps running while this menu is open.</p>' +
       volumeRow +
       '<div class="row"><button id="leave">Leave</button>' +
       (host ? '<button class="primary" id="begin">Restart</button>' : '') +
       '</div><p class="mini" id="message"></p>',
   )
   $('leave').onclick = leave
+  $('show-rules').onclick = () => night.rules.open(roomOpts)
   if (host) {
     $('begin').disabled = roster.some((p) => !p.online)
     $('begin').onclick = () => send({ type: 'restart' })
@@ -587,7 +589,7 @@ function connect() {
       name: connectedName,
       id: room,
       secret: sessionStorage.getItem('tide:' + room),
-      map: roomOpts.map, time: roomOpts.time,
+      map: roomOpts.map, time: roomOpts.time, rules: roomOpts.rules,
     })
   }
   ws.onmessage = (e) => {
@@ -621,6 +623,7 @@ function connect() {
     }
     if (msg.kind !== 'state') return
     if (round !== msg.round) {
+      $('rulebook')?.close()
       start(roomOpts)
       round = msg.round
       ended = false

@@ -508,8 +508,11 @@
     }
     // Use screen pixels for the description and receipt, even on Aurora.
     function supplyLabel(item,x,y,pickup,healed=22){
-      const health=healed?'+'+healed+' HP  ':''
-      const text=item==null?health+'+1 Grenade  +1 Blink':'+1 '+items[item][0]
+      const {health,bundle}=game.rules
+      const contents=item==null?bundle:[item]
+      const parts=contents.map(i=>'+1 '+items[i][0])
+      if(item==null && health && healed)parts.unshift('+'+healed+' HP')
+      const text=parts.join('  ') || 'Full health'
       const w=night.measure(text,1)+14
       if(x<0||x>800||y<0||y>450)return
       x=clamp(x,w/2+2,798-w/2)
@@ -639,7 +642,7 @@
       el.classList.toggle('selected',st.item===i)
       const loaded=st.secondShell&&i===SHOTGUN
       el.disabled=!myTurn()||!!st.power||(st.secondShell?!loaded:!p.ammo[i])||(i===3&&st.grew)
-      const v=loaded?'1/2':i?String(p.ammo[i]):'∞'
+      const v=loaded?'1/2':p.ammo[i]<0?'∞':String(p.ammo[i])
       if(el.children[1].textContent!==v)el.children[1].textContent=v
     })
   }

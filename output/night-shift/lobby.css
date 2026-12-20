@@ -1,34 +1,34 @@
 /* Match setup and private rooms */
-.night :is(.lobby,.joining){
+.night :is(.lobby,.joining,.rulebook){
   --paper:#fff4d2;--honey:#ffda60;--base:#19172f;--sub:#aaa6cc;--edge:#494368;
   color:var(--paper);padding:0;border:2px solid #8075af;border-radius:15px;
   box-shadow:0 0 0 4px #0d0b20,0 10px 0 #0d0b20,0 25px 80px #09061dc4;
   background:var(--base);color-scheme:dark;scrollbar-width:thin;scrollbar-color:#6e6287 #211e37
 }
-.night :is(.lobby,.joining)::backdrop{background:#090720b0;backdrop-filter:blur(7px)}
-.night :is(.lobby,.joining) :is(button,input,select){border-radius:8px}
-.night :is(.lobby,.joining) button{
+.night :is(.lobby,.joining,.rulebook)::backdrop{background:#090720b0;backdrop-filter:blur(7px)}
+.night :is(.lobby,.joining,.rulebook) :is(button,input,select){border-radius:8px}
+.night :is(.lobby,.joining,.rulebook) button{
   font:16px Round,sans-serif;display:flex;align-items:center;justify-content:center;gap:9px;
   color:var(--paper);transition:background .12s, border-color .12s
 }
-.night :is(.lobby,.joining) :is(button,input,select):focus-visible{outline:3px solid #80eaff;outline-offset:2px}
-.night :is(.lobby,.joining) svg{width:1.22em;height:1.22em;flex-shrink:0;pointer-events:none}
-.night :is(.lobby,.joining) button:hover{transform:none}
-.night :is(.lobby,.joining) button:disabled{filter:none}
+.night :is(.lobby,.joining,.rulebook) :is(button,input,select):focus-visible{outline:3px solid #80eaff;outline-offset:2px}
+.night :is(.lobby,.joining,.rulebook) svg{width:1.22em;height:1.22em;flex-shrink:0;pointer-events:none}
+.night :is(.lobby,.joining,.rulebook) button:hover{transform:none}
+.night :is(.lobby,.joining,.rulebook) button:disabled{filter:none}
 .night .lobby button[hidden]{display:none}
-.night :is(.lobby,.joining) button.primary{
+.night :is(.lobby,.joining,.rulebook) button.primary{
   background:linear-gradient(#ffe578,#ffcc4f);color:#2b1b35;font:22px Pop;
   min-height:47px;min-width:198px;box-shadow:inset 0 2px #fff0ad,0 4px #b46728,0 6px #0e0a20;
   padding:8px 22px
 }
-.night :is(.lobby,.joining) button.primary:enabled:active{transform:translateY(2px);box-shadow:0 2px #b46728}
-.night :is(.lobby,.joining) button.primary:disabled{background:#37334f;box-shadow:none;opacity:1;color:#aba5c6;font:16px Round}
-.night :is(.lobby,.joining) button.primary:disabled svg{display:none}
-.night :is(.lobby,.joining) h1{
+.night :is(.lobby,.joining,.rulebook) button.primary:enabled:active{transform:translateY(2px);box-shadow:0 2px #b46728}
+.night :is(.lobby,.joining,.rulebook) button.primary:disabled{background:#37334f;box-shadow:none;opacity:1;color:#aba5c6;font:16px Round}
+.night :is(.lobby,.joining,.rulebook) button.primary:disabled svg{display:none}
+.night :is(.lobby,.joining,.rulebook) h1{
   display:flex;align-items:center;font:34px/1 Pop,sans-serif;letter-spacing:.1px;
   color:var(--honey);text-shadow:0 3px #110c27;gap:12px;margin:0
 }
-.night :is(.lobby,.joining) #close{
+.night :is(.lobby,.joining,.rulebook) #close{
   color:#d1cbe9;position:static;width:36px;height:36px;font:26px/1 Round;
   padding:0 0 3px;background:#403858;border:1px solid #5e567e
 }

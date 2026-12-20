@@ -63,6 +63,25 @@ const Tide = (() => {
     { gravity: 980, wind: 0, radius: 46, damage: 29, kick: 78, lift: 167 },
   ]
   const damageRange = item => 17 + weapons[item].radius * 1.6
+  // -1 means unlimited. Zero means no starting ammo. An item with zero
+  // ammo is only available if a supply source explicitly offers it.
+  const defaultRules = {
+    ammo: [-1, 3, 1, 2, 2, 1, 1],
+    nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
+    every: 3, health: true, bundle: [1, 2],
+  }
+  function validRules(r) {
+    if (!r || Object.keys(r).length !== Object.keys(defaultRules).length ||
+        !Array.isArray(r.ammo) || r.ammo.length !== items.length ||
+        !r.ammo.every(n => Number.isInteger(n) && n >= -1 && n <= 9)) return false
+    const limited = i => Number.isInteger(i) && i >= 0 && i < items.length && r.ammo[i] >= 0
+    const pool = ids => Array.isArray(ids) && ids.length <= items.length &&
+      ids.every(limited) && new Set(ids).size === ids.length
+    return r.ammo.some((n,i) => n === -1 && weapons[i]) &&
+      (r.nearby === -1 || limited(r.nearby)) && pool(r.gold) && pool(r.bundle) &&
+      Number.isInteger(r.every) && r.every >= 0 && r.every <= 6 &&
+      typeof r.health === 'boolean' && (!r.every || r.health || r.bundle.length > 0)
+  }
   const bodyY = p => p.y - 18
   const blastDistance = (p, b) => Math.hypot(p.x - b.x, bodyY(p) - b.y)
   const inBlast = (p, b) => blastDistance(p, b) < damageRange(b.item)
@@ -165,7 +184,8 @@ const Tide = (() => {
   }
   // Work from the actual spawn shelves, independently of player order. Use a
   // separate seed stream so supplies never change the wind or the bot rolls.
-  function startingCrates(players, heights, tide, seed, wide) {
+  function startingCrates(players, heights, tide, seed, wide, rules) {
+    if (rules.nearby === -1 && !rules.gold.length) return []
     const random = rng(seed ^ 0x5f294d31)
     const seats = [...players].sort((a, b) => a.x - b.x)
     const contested = []
@@ -226,14 +246,18 @@ const Tide = (() => {
       else contested.pop()
       if (contested.length >= Math.ceil(seats.length / 2)) break
     }
-    const prizes = [DYNAMITE, AIRSTRIKE, 2]
+    const supplies = rules.nearby < 0 ? [] : nearby.map(c => ({ ...c, item: rules.nearby }))
+    if (!rules.gold.length) return supplies
+    const prizes = rules.gold.slice()
     for (const c of contested) {
+      if (!prizes.length) prizes.push(...rules.gold)
       c.contested = true
       c.item = prizes.splice(Math.floor(random() * prizes.length), 1)[0]
     }
-    return nearby.map(c => ({ ...c, item: 1 })).concat(contested)
+    return supplies.concat(contested)
   }
   function make(opts = {}) {
+    const rules = validRules(opts.rules) ? opts.rules : defaultRules
     const { map = 0, seed = 32, count = 2, humans = 1, time = 35 } = opts
     const { width: W, height: H, sea } = dimensions(map)
     const { mask, heights } = ground(map, seed),
@@ -278,10 +302,11 @@ const Tide = (() => {
       takeoff: null,
       name: opts.names?.[i] || names[i],
       bot: i >= humans,
-      ammo: [-1, 3, 1, 2, 2, 1, 1],
+      ammo: rules.ammo.slice(),
       lastPower: [0, 0],
       last: 0,
     }))
+    const firstAttack = p => p.ammo.findIndex((n,i) => n && weapons[i])
     const s = {
       map,
       seed,
@@ -302,7 +327,7 @@ const Tide = (() => {
       result: '',
       turnDamage: 0,
       changes: [],
-      item: 0,
+      item: firstAttack(players[0]),
       dynamiteSide: 0,
       secondShell: false,
       tilt: 0,
@@ -316,7 +341,7 @@ const Tide = (() => {
       events: [],
       serial: 0,
       over: '',
-      crates: startingCrates(players, heights, sea, seed, map === AURORA),
+      crates: startingCrates(players, heights, sea, seed, map === AURORA, rules),
     }
     const solid = (x, y) =>
       x >= 0 && y >= 0 && x < W && y < H && mask[Math.floor(y) * W + Math.floor(x)] === 1
@@ -497,7 +522,7 @@ const Tide = (() => {
       if (type === 'place' && p.ground && !p.prep && s.item >= 2 && s.item !== SHOTGUN) {
         const spot = placement(a, b, s.item)
         if (!spot) return
-        p.ammo[s.item]--
+        if (p.ammo[s.item] > 0) p.ammo[s.item]--
         s.started = true
         if (s.item === DYNAMITE || s.item === AIRSTRIKE) {
           const planted = s.item === DYNAMITE
@@ -520,8 +545,8 @@ const Tide = (() => {
         } else {
           change(a, b, 96, 19, true)
           event('grow', a, b)
-          s.item = 0
-          p.last = p.lastPower[0]
+          s.item = firstAttack(p)
+          p.last = p.lastPower[s.item] || 0
           s.grew = true
         }
       }
@@ -554,7 +579,7 @@ const Tide = (() => {
     function fire() {
       const p = active()
       if (s.item === SHOTGUN) {
-        if (!s.secondShell) p.ammo[SHOTGUN]--
+        if (!s.secondShell && p.ammo[SHOTGUN] > 0) p.ammo[SHOTGUN]--
         s.secondShell = !s.secondShell
         s.shots.push(launch(p, SHOTGUN, 1))
         s.delay = 0.42
@@ -562,7 +587,7 @@ const Tide = (() => {
         return
       }
       s.shots.push(launch(p, s.item, s.power))
-      if (s.item) p.ammo[s.item]--
+      if (p.ammo[s.item] > 0) p.ammo[s.item]--
       p.last = p.lastPower[s.item] = s.power
       beginFlight(p, p.bot ? 0 : 2)
     }
@@ -1011,11 +1036,9 @@ const Tide = (() => {
         s.crates.splice(i, 1)
         const before = p.hp
         if (c.item == null) {
-          // The existing timed resupply is still a combined package.
-          p.hp = Math.min(100, p.hp + 22)
-          p.ammo[1]++
-          p.ammo[2]++
-        } else p.ammo[c.item]++
+          if (rules.health) p.hp = Math.min(100, p.hp + 22)
+          for (const item of rules.bundle) p.ammo[item]++
+        } else if (p.ammo[c.item] >= 0) p.ammo[c.item]++
         event('bonus', p.x, p.y - 55, p.hp - before, players.indexOf(p), { item: c.item })
       }
     }
@@ -1072,13 +1095,13 @@ const Tide = (() => {
       s.stamina = maxStamina
       s.started = true
       s.age = 0
-      s.item = 0
+      s.item = firstAttack(active())
       s.dynamiteSide = 0
       s.secondShell = false
-      active().last = active().lastPower[0]
+      active().last = active().lastPower[s.item] || 0
       s.grew = false
       s.wind = Math.round(rand() * 152 - 76)
-      if (s.n % 3 === 1 && !s.crates.some(c => c.item == null) && s.tide > 160)
+      if (rules.every && (s.n - 1) % rules.every === 0 && !s.crates.some(c => c.item == null) && s.tide > 160)
         s.crates.push({ x: Math.floor(405 + rand() * (W - 810)), y: 110 })
     }
     // Computer turns go through the same commands as a human turn. Only the
@@ -1103,13 +1126,20 @@ const Tide = (() => {
         return { dir, x, y }
       }
     }
+    function needsApproach(p) {
+      return p.ammo[DYNAMITE] && !p.ammo[0] && !p.ammo[1] && !p.ammo[SHOTGUN] && !p.ammo[AIRSTRIKE]
+    }
     function walkGoal(p) {
       let best = -Infinity,
         goal = p.x
       const others = opponents()
+      // With no ranged attack, close the gap on walkable land and reserve
+      // enough stamina to leave the blast. Don't chase across open water.
+      const approach = needsApproach(p)
+      const budget = approach ? s.stamina - 180 : Math.min(84, s.stamina)
       for (const dir of [1, -1]) {
         let y = p.y
-        for (let d = 0; d <= Math.min(84, s.stamina); d += 3) {
+        for (let d = 0; d <= budget; d += 3) {
           const x = p.x + dir * d
           if (x < 36 || x >= W - 36) break
           let next = y - 5
@@ -1117,6 +1147,7 @@ const Tide = (() => {
           if (next > y + 5 || solid(x, next - 1) || next >= s.tide - 12 || !headClear(x, next, 39)) break
           y = next
           let score = (p.y - y) * 0.5 - d * 0.1
+          if (approach) score -= Math.min(...others.map(q => Math.abs(Math.abs(q.x - x) - 54))) * 1.5
           if (!headClear(x, y, 112)) score -= 50
           // Leave room for a landing after the next hit.
           for (const side of [-1, 1]) if (!solid(x + side * 48, y + 52)) score -= 24
@@ -1180,7 +1211,7 @@ const Tide = (() => {
           dy = q.y - p.y
         const distance = Math.hypot(dx, dy)
         const dir = dx < 0 ? -1 : 1
-        if (s.secondShell || (p.ammo[SHOTGUN] && distance < 640)) {
+        if (s.secondShell || (p.ammo[SHOTGUN] && (distance < 640 || !p.ammo[0]))) {
           const angle = Math.atan2(-dy - 2, Math.abs(dx)) * 180 / Math.PI
           choices.push({ item: SHOTGUN, angle, dir, power: 1 })
         }
@@ -1194,7 +1225,7 @@ const Tide = (() => {
           choices.push({ item: AIRSTRIKE, ...pos, dir })
         }
         const rocket = weapons[0]
-        for (const k of [0.58, 0.82, 1, 1.23, 1.55]) {
+        if (p.ammo[0]) for (const k of [0.58, 0.82, 1, 1.23, 1.55]) {
           const t = Math.max(0.36, Math.sqrt(2 * distance / rocket.gravity)) * k
           const vx = dx / t - (s.wind * rocket.wind * t) / 2
           const vy = dy / t - (rocket.gravity * t) / 2
@@ -1303,7 +1334,7 @@ const Tide = (() => {
       if (!plan) {
         if (!p.ground) return
         const shelf = !s.secondShell && platform(p)
-        plan = { goal: s.secondShell ? null : walkGoal(p), score: -Infinity }
+        plan = { goal: s.secondShell ? null : walkGoal(p), walkUntil: needsApproach(p) ? 5.7 : 1.7, score: -Infinity }
         if (shelf) {
           command('select', 3)
           command('place', shelf.x, shelf.y)
@@ -1313,7 +1344,7 @@ const Tide = (() => {
           return
         }
       }
-      if (plan.goal != null && s.age < 1.7 && p.ground && Math.abs(p.x - plan.goal) > 2) {
+      if (plan.goal != null && s.age < plan.walkUntil && p.ground && Math.abs(p.x - plan.goal) > 2) {
         command('move', Math.sign(plan.goal - p.x))
         return
       }
@@ -1399,6 +1430,7 @@ const Tide = (() => {
     }
     return {
       s,
+      rules,
       width: W, height: H, sea,
       mask,
       heights,
@@ -1415,6 +1447,6 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, openingMatch, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+  return { make, openingMatch, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide
