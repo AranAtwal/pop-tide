@@ -59,7 +59,7 @@ async function localMatches(page) {
   // Repeat the same mouse shot with Fizz as the final opposing player.
   for (const ally of [true,false]) {
     const target = await page.evaluate(ally => {
-      start({...Tide.openingMatch, humans:6, teamCount:2,
+      start({...Tide.demoMatch, humans:6, teamCount:2,
         teams:ally?[0,1,1,1,1,0]:[0,0,0,0,0,1]})
       const fizz = s.players[5]
       if (!ally) fizz.hp=10

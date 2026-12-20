@@ -9,10 +9,12 @@
   const solo=Tide.openingMatch
   // Sample shots use the live simulation and mouse charge curve on the opening island.
   function openingShot(item){
-    const demo=Tide.make(solo),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
+    const demo=Tide.make(s.map===solo.map?solo:Tide.demoMatch),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
     cmd('select',item)
     if(item<2){
-      cmd('aim',1,item?26:69)
+      // Aim across the opening channel at the far ridge on Coral Keys.
+      const angle=st.map===Tide.CORAL?(item?77:37):(item?26:69)
+      cmd('aim',p.dir,angle)
       cmd('charge','mouse')
     }
     let eventID=0
@@ -21,16 +23,16 @@
       if(item<2&&i===117)cmd('fire')
       if(item===SHOTGUN){
         const target=st.players[5]
-        if(i===1||i===157)cmd('aim',1,Math.atan2(p.y-2-target.y,target.x-p.x)*180/PI)
+        if(i===1||i===157)cmd('aim',Math.sign(target.x-p.x),Math.atan2(p.y-2-target.y,Math.abs(target.x-p.x))*180/PI)
         if(i===59||i===201)cmd('fire')
       }
       if(item===DYNAMITE){
         // Run across the opening island and let go at the far lip.
-        if(i===57)cmd('place',p.x+50,p.y)
+        if(i===57)cmd('place',p.x+(st.map===Tide.CORAL?-50:50),p.y)
         if(i===91)cmd('move',1)
-        if(st.move&&p.x>=720)cmd('move',0)
+        if(st.move&&p.x>=(st.map===Tide.CORAL?2495:720))cmd('move',0)
       }
-      if(item===AIRSTRIKE&&i===59)cmd('place',1028,500)
+      if(item===AIRSTRIKE&&i===59)cmd('place',st.map===Tide.CORAL?st.players[5].x:1028,500)
       if(st.n>0)break
       if(!(i%2))continue
       const events=st.events.filter(e=>e.id>eventID)
@@ -137,7 +139,7 @@
     if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
     if(clip.example){
       if(!Tide.weapons[s.item]||s.phase!=='aim')return
-      clip=samples[s.item]??=openingShot(s.item)
+      clip=samples[s.map*items.length+s.item]??=openingShot(s.item)
     }
     release();audioStart()
     replay={frames:clip.frames,time:0,pos:0,view:{cx,cy,zoom},example:clip.example,grounded}
@@ -978,7 +980,7 @@
   }
   window.paintGame=function(t,d){
     if(activeGame!==game){
-      activeGame=game;capture=null;clip=!opts.teamCount&&s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
+      activeGame=game;capture=null;clip=!opts.teamCount&&s.seed===solo.seed&&(s.map===solo.map||s.map===Tide.demoMatch.map)&&s.players.length===6?{example:true}:null;rebuild(s)
       // A rejoining client receives old impacts in the first snapshot.
       if(online)lastSerial=s.serial
       $('review').textContent=clip?.example?'Watch shot  [R]':'Replay  [R]'

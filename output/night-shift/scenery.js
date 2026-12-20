@@ -12,7 +12,7 @@ const night = (() => {
   }
   const screen=make(), backdrop=make(), bg=make(), soil=make(), front=make(), sea=make(800,380)
   const R=Math.round, {sin,cos,PI}=Math
-  let g=screen, random=rng(1), polar
+  let g=screen, random=rng(1), currentSky
   function resize(g,w,h){
     if(g.canvas.width===w&&g.canvas.height===h)return
     g.canvas.width=w;g.canvas.height=h
@@ -134,8 +134,6 @@ const night = (() => {
     target(screen)
   }
   function northernSky(){
-    const sky=make()
-    target(sky)
     random=rng(148)
     gradient(0,310,'#101033','#272458','#484383','#ac6598','#fcab96')
     for(let i=0;i<610;i++){
@@ -186,14 +184,170 @@ const night = (() => {
     }
     gradient(314,450,'#795e97','#3c3b77','#192952')
     for(let i=0;i<600;i++)rect(random()*800,314+random()*118,random()*25,1,'#eca9ef39')
-    target(screen)
-    return sky.canvas
+  }
+  // Static horizons are shared between lobby thumbnails and matches. The
+  // active weather uses the requested map even while previewing another one.
+  const skiesByMap=new Map()
+  function skyFor(map){
+    if(map<Tide.AURORA)return null
+    if(!skiesByMap.has(map)){
+      const sky=make()
+      target(sky)
+      random=rng(153+map)
+      if(map===Tide.AURORA)northernSky()
+      else if(map===Tide.CORAL)lagoon()
+      else if(map===Tide.EMBER)volcano()
+      else if(map===Tide.GROVE)forest()
+      skiesByMap.set(map,{map,canvas:sky.canvas})
+      target(screen)
+    }
+    return skiesByMap.get(map)
+  }
+  function palm(x,y,h,col){
+    for(let j=0;j<h;j++)rect(x-7*sin(j/h*PI*.86),y-j,1+h/15,1,col)
+    for(let j=-3;j<=3;j++){
+      const length=h*(.35+.11*Math.abs(j))
+      for(let k=0;k<length;k++){
+        const u=k/length
+        rect(x-2+j*k*.36,y-h-k*(1.4-.28*Math.abs(j))+u*k,2,2+3*u+random()*3,col)
+      }
+    }
+  }
+  function lagoon(){
+    gradient(0,292,'#204381','#328ac1','#50d1db','#a7eee1','#ffdf9b')
+    disc(263,118,100,100,'#ffefa425');disc(263,118,72,72,'#fffaa229')
+    disc(263,118,47,47,'#ffffd7')
+    for(let i=0;i<14;i++){
+      const x=random()*840,y=85+random()*97
+      const bank=Array.from({length:9},()=>[x+random()*105,5+random()**2*25])
+      g.save();g.beginPath();g.rect(0,0,800,y);g.clip()
+      for(let j=0;j<3;j++)for(const [a,r] of bank)
+        disc(a,y+j*5,r*1.43,r,['#fff7d5','#abe7e6','#83dada'][j])
+      g.restore()
+      rect(x-25,y+3,random()*130,1,'#fff8b99a')
+    }
+    for(let j=0;j<2;j++){
+      const col=j?'#267a87':'#58aaa9'
+      for(let x=-23;x<866;x+=65+random()*105){
+        const y=151+random()*88+j*41,w=14+random()*49
+        for(let i=0;i<2;i++){
+          const a=x+i*31,b=y+i*24
+          poly([a-w*2,304,a-w*.7,b+22,a-w*.6,b,a+w*.5,b,a+w,b+33,a+w*1.5,304],col)
+          poly([a-w*.6,b,a-w*.4,b,a-w*.8,b+83,a-w*.7,b+20],'#c8ffbb52')
+          for(let k=0;k<10;k++)disc(a-w*.6+random()*w,b,random()*9+3,random()*8,col)
+          if(j)palm(a,b,13+random()*24,col)
+        }
+      }
+    }
+    // Lighthouse above the far reef.
+    const x=656
+    poly([x-15,248,x-8,146,x+8,146,x+15,248],'#ffe1b4')
+    for(let j=0;j<3;j++)rect(x-9-j,156+j*23,19+j*2,12,'#e5625c')
+    rect(x+4,149,5,74,'#6a416758');rect(x-13,145,27,5,'#294466')
+    rect(x-8,129,17,16,'#294466');rect(x-6,131,13,12,'#ffec8e')
+    for(let i=0;i<11;i++)rect(x-i,119+i,1+2*i,1,'#c04b55')
+    cross(x,117,'#fff6ce',2)
+    for(let i=0;i<18;i++)disc(x+random()*97-49,261,28,18+random()*32,'#245c76')
+    gradient(272,450,'#85e1bb','#37979a','#205682','#213f70')
+    for(let i=0;i<740;i++){
+      const u=random()*800
+      rect(u,272+random()*112,random()*16,1,Math.abs(u-265)<random()*75?'#fff9bca8':'#bbffdf55')
+    }
+  }
+  function volcano(){
+    gradient(0,310,'#261b42','#6a2a52','#d54143','#ff8646','#ffdc83')
+    for(let j=0;j<180;j++)rect(random()*800,random()*190,12+random()*70,1+random()*3,'#ffb25d1f')
+    disc(589,111,45,45,'#ff8b4896');disc(589,111,38,38,'#ffbf5b')
+    for(const [x,y,w] of [[629,146,260],[145,156,234],[349,113,248]]){
+      const smoke=[]
+      for(let j=0;j<38;j++){
+        const r=6+j*(.47+random()),u=x+j*j/8+sin(j)*j*.72,v=y-4*j
+        smoke.push([u,v,r])
+      }
+      for(let layer=0;layer<3;layer++)for(const [u,v,r] of smoke){
+        disc(u,v-5-layer*r*.29,r*1.4,r*.95,['#e96645','#a63950','#602749'][layer])
+      }
+      poly([x-w,293,x-67,y+52,x-21,y,x+21,y,x+74,y+61,x+w,296],'#612444')
+      poly([x-21,y,x-67,y+52,x-w,293,x-50,y+57,x-61,y+54],'#b7384c')
+      for(let j=-2;j<=2;j++){
+        let u=x+j*9
+        for(let k=0;k<64+random()*41;k++){
+          u+=j*.4+random()*3-1.5
+          rect(u-3,y+k,6,1,'#db4144');rect(u,y+k,2,1,'#ff993b')
+        }
+      }
+      disc(x,y,25,3,'#ffdb53')
+      for(let j=0;j<46;j++)rect(x+random()*77-38,y-1-random()*44,2,3,pick(['#ffbd3a','#fff087','#ff6959']))
+    }
+    for(let i=0;i<2;i++)for(let x=-10;x<800;x+=random()*21+10){
+      const y=223+random()*49+20*sin(x/31)+i*49
+      rect(x,y,34,411-y,i?'#251630':'#401a3c')
+      rect(x,y,5,340-y,i?'#542043':'#923343')
+      rect(x,y,34,2,'#ef644596')
+    }
+    gradient(324,450,'#f35c38','#631d3f','#2f1334')
+    for(let i=0;i<460;i++)rect(random()*800,325+random()*43,random()*29,1,'#ffb43755')
+  }
+  function forest(){
+    gradient(0,350,'#121236','#452d8a','#a065b5','#71beb7','#479ba5')
+    for(let i=0;i<440;i++){
+      const x=random()*800,y=random()*226
+      if(i%24)rect(x,y,1,1,'#fff4cdba')
+      else cross(x,y,'#fff4cdcc',1)
+    }
+    disc(344,104,68,68,'#d3cdff18')
+    for(let j=-43;j<=43;j++){
+      const r=Math.sqrt(43*43-j*j)
+      const bite=22-Math.sqrt(Math.max(0,42*42-(j+13)**2))
+      const end=j<29?Math.min(r,bite):r
+      if(end>-r)rect(344-r,j+104,end+r,1,'#fff3bc')
+    }
+    for(let j=0;j<3;j++){
+      const col=['#635195','#393d76','#222758'][j]
+      for(let x=-10;x<840;x+=85+random()*97){
+        const y=125+65*j+random()*63,w=8+random()*18
+        rect(x-w/2,y,w,390-y,col)
+        for(let k=-2;k<=2;k++){
+          const v=y+random()*25,a=x+k*26
+          line(x,y+65,a,v,col,6)
+          for(let b=0;b<4;b++){
+            const u=a+random()*22
+            disc(u,v,23,17,'#95e2d953')
+            disc(u,v+4,23,17,col)
+          }
+          const h=random()*50
+          line(a,v+8,a,v+h,col)
+          if(k===1)disc(a,v+h,2,4,'#ffd065')
+        }
+      }
+    }
+    gradient(232,450,'#70fac700','#68e5d2af','#22235a')
+    for(let j=0;j<150;j++){
+      const x=random()*800,y=137+random()*211
+      disc(x,y,4,4,'#7affa339');rect(x,y,2,2,'#f6ffd7')
+    }
   }
   // Windborne motes and a pair of little salvage balloons above the horizon.
-  function weather(t,wind,out=backdrop,sky=polar){
+  function weather(t,wind,out=backdrop,sky=currentSky){
     target(out)
     if(sky){
-      g.drawImage(sky,0,0)
+      g.drawImage(sky.canvas,0,0)
+      if(sky.map===Tide.CORAL){
+        for(let i=0;i<8;i++){
+          const x=(i*24+t*8+59)%847-20,y=81+sin(i*2)*12,h=2*sin(t*4+i)
+          line(x,y,x-4,y-2+h,'#385478');line(x,y,x+4,y-2+h,'#385478')
+        }
+        return
+      }
+      if(sky.map!==Tide.AURORA){
+        const ember=sky.map===Tide.EMBER
+        for(let i=0;i<55;i++){
+          const x=(i*179+t*wind*.15+8*sin(t+i)+1e6)%820-10
+          const y=375-(i*73+t*(ember?23+i%23:4))%303
+          rect(x,y,1+sin(i+2*t),ember?3:2,ember?'#ffac50ce':'#b9ff97')
+        }
+        return
+      }
       for(let i=0;i<86;i++){
         const x=(i*137+t*wind*.18+5*sin(t+i)+1e6)%820-10
         const y=(i*61+t*(5+i%7))%450
@@ -314,22 +468,88 @@ const night = (() => {
       if(j%101===0)cross(a,b,'#aafaffc0',2)
     }
   }
+  const surfaces={
+    [Tide.CORAL]:['#fff8ba','#ffdc7b','#f99e5c','#c0614b','#77334b'],
+    [Tide.EMBER]:['#fff192','#ffb323','#ed502e','#9e2540','#521c39'],
+    [Tide.GROVE]:['#d5ff9c','#57ebae','#0ca399','#216071','#232451'],
+  }
+  function bedrock(soil,map){
+    target(soil)
+    const {width,height}=g.canvas
+    if(map===Tide.CORAL){
+      gradient(0,height,'#ffbb72','#d9614c','#a5414c','#4d2544')
+      // Warm sandstone strata with little shells embedded in the rock.
+      for(let x=0;x<width;x++){
+        for(let j=0;j<28;j++){
+          const y=280+j*23+15*sin(x/73+j*.4)+5*cos(x/24)
+          rect(x,y,1,9,'#5c1a3747')
+          rect(x,y+9,1,3,'#ffc46344')
+        }
+      }
+      for(let j=0;j<230;j++){
+        const x=random()*width,y=345+random()*440
+        disc(x,y,7,6,'#49203b80');disc(x,y-1,6,5,'#f5a46788')
+        disc(x,y-1,3,3,'#66253f88');rect(x-3,y-1,4,2,'#fac8807e')
+      }
+    }else if(map===Tide.EMBER){
+      gradient(0,height,'#502448','#371d3a','#1d122f')
+      // Segmented basalt with glowing vertical seams.
+      for(let x=-4;x<width;){
+        const w=10+random()*23
+        for(let y=254;y<height;){
+          const h=39+random()*113
+          rect(x,y,w-2,h-3,pick(['#53233a','#363051','#602947','#333052']))
+          rect(x+2,y+2,3,h-6,'#db596433')
+          rect(x+w-7,y,5,h,'#100e2c77')
+          rect(x,y,w-2,3,'#f84a4066')
+          if(random()<.29){
+            rect(x-2,y,3,h,'#c0343c')
+            rect(x-2,y+1,1,h*.84,'#ff9d3e')
+          }
+          y+=h
+        }
+        x+=w
+      }
+    }else{
+      gradient(0,height,'#2e685b','#20525e','#232452','#18103a')
+      for(let j=0;j<150;j++){
+        const a=random()*width
+        for(let y=276;y<height;y+=2){
+          const x=a+14*sin(y/31+j)+y*.07-30
+          rect(x,y,9,2,'#15113b80')
+          rect(x+2,y,3,2,'#b870a84a')
+        }
+      }
+      for(let j=0;j<390;j++){
+        const x=random()*width,y=330+random()*440
+        disc(x,y,6,5,'#4affc621');cross(x,y,'#70d4c1aa',2)
+      }
+    }
+    for(let j=0;j<9000;j++)rect(random()*width,300+random()*480,1+random()**4*6,2,pick(['#20113066','#fff08129']))
+    gradient(400,height,'#130e2900','#130e2936','#130e29ac')
+  }
   function ground(game){
-    polar=game.s.map===Tide.AURORA?(polar||northernSky()):null
+    currentSky=skyFor(game.s.map)
     paintGround(game,terrain,soil,front)
   }
   function paintGround(game,terrain,soil,front){
     const {width:W,height:H,sea}=Tide.dimensions(game.s.map)
     const ice=game.s.map===Tide.AURORA
+    const map=game.s.map,rim=surfaces[map]
     resize(terrain,W,H);resize(soil,W/2,H/2);resize(front,W/2,H/2)
     random=rng(game.s.seed+48)
-    if(ice)glacier(soil)
+    if(rim)bedrock(soil,map)
+    else if(ice)glacier(soil)
     else rocks(soil)
     const {heights,mask}=game
     for(let x=0;x<W/2;x++){
       const y=heights[x*2]/2
       const r=2*sin(x*.43)+sin(x*.12)*2+random()*3
       const h=R(7+r*.76)
+      if(rim){
+        for(let j=4;j>=0;j--)rect(x,y,1,2+j*(h*.5),rim[j])
+        continue
+      }
       if(ice){
         rect(x,y,1,h+26+random()*15,'#43bef931')
         rect(x,y,1,h+11+4*sin(x*.63),'#162460')
@@ -371,7 +591,7 @@ const night = (() => {
         fg.fillStyle=edge>180?'#251327':'#30163083'
         fg.fillRect(x,y,2,2)
       }else if(y>heights[x]+8&&!mask[i-4*W]) {
-        fg.fillStyle=ice?'#67deff':'#c25d36';fg.fillRect(x,y,2,2)
+        fg.fillStyle=rim?rim[1]:ice?'#67deff':'#c25d36';fg.fillRect(x,y,2,map===Tide.GROVE?4:2)
       }
     }
     target(front);g.clearRect(0,0,W/2,H/2)
@@ -379,6 +599,20 @@ const night = (() => {
       const y=R(heights[2*x]*.5)
       if(y>sea/2+5)continue
       const z=random()
+      if(rim){
+        if(map===Tide.GROVE&&z<.62){
+          line(x,y,x-2,y-1-z*10,pick(rim.slice(0,3)))
+          if(z>.57)disc(x-2,y-8,3,2,'#ff9bdf')
+        }else if(map===Tide.EMBER&&z<.16){
+          poly([x-2,y,x,y-z*45,x+3,y],'#401d38')
+          rect(x-1,y-2,2,2,'#ff8a2c')
+        }else if(map===Tide.CORAL&&z<.03){
+          line(x,y,x-2,y-4,'#e44e56',2)
+          line(x,y-1,x+2,y-7,'#ff8d6b',2)
+          rect(x+2,y-7,2,2,'#fff5ce')
+        }
+        continue
+      }
       if(ice){
         if(z<.28)rect(x-1,y-1,3,2,'#fffaed')
         if(z>.976){
@@ -398,6 +632,7 @@ const night = (() => {
         rect(x+2,y-9,1,1,'#ff882a')
       }
     }
+    if(rim){target(screen);return}
     for(let x of ice?[105,280,525,737,909,1145,1314,1501]:[46,143,351,462,705,754]){
       const y=R(heights[2*x]*.5)
       if(y>sea/2-16||game.s.players.some(p=>Math.abs(p.x*.5-x)<30))continue
@@ -423,7 +658,7 @@ const night = (() => {
   function islandPreview(map,seed){
     const saved=g,roll=random
     const {width,height,sea}=Tide.dimensions(map)
-    const sky=map===Tide.AURORA?(polar||northernSky()):null
+    const sky=skyFor(map)
     const land=make(width,height),decor=make(width/2,height/2),mini=make()
     paintGround({s:{map,seed,players:[]},...Tide.ground(map,seed)},land,make(width/2,height/2),decor)
     mini.drawImage(land.canvas,0,0,800,450)

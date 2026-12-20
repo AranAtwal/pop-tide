@@ -217,7 +217,7 @@ ws.on('connection', (client, req) => {
           selection: { mode: 'host' },
           voteNumber: 0,
           opts: {
-            map: isIsland(msg.map) ? msg.map : 0,
+            map: isIsland(msg.map) ? msg.map : Tide.openingMatch.map,
             seed: Math.floor(Math.random() * 100000),
             time, rules, teamCount, turnOrder,
           },

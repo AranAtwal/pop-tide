@@ -8,13 +8,15 @@ const Tide = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
   const names = ['Pip', 'Mochi', 'Clover', 'Peach', 'Boba', 'Fizz']
   const colors = ['#ff786c', '#ffd454', '#63e7a8', '#ffa2cf', '#b8a2ff', '#63daf9']
-  const AURORA = 3
-  const maps = ['Breezy Bay', 'Skipper Isles', 'Hollow Hills', 'Aurora Reach']
+  const AURORA = 3, CORAL = 4, EMBER = 5, GROVE = 6
+  const maps = ['Breezy Bay', 'Skipper Isles', 'Hollow Hills', 'Aurora Reach',
+    'Coral Keys', 'Ember Rift', 'Moon Grove']
   // The viewport stays at 1600 × 900. Each match owns its world dimensions.
-  const dimensions = map => map === AURORA
+  const dimensions = map => map >= AURORA && map < maps.length
     ? { width: 3200, height: 1800, sea: 1546 }
     : { width: W, height: H, sea }
-  const openingMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
+  const demoMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
+  const openingMatch = { ...demoMatch, map: CORAL }
   const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6
   // Keep the original 188 ticks to full power and the 65.525% opening
   // practice shot at tick 117. Run the same exponential curve backwards.
@@ -122,8 +124,70 @@ const Tide = (() => {
     }
     return {mask,heights}
   }
+  // Profiles run from the left shore to the centre. Separate runs leave open
+  // water between islands. Noise varies the two halves without moving spawns.
+  const coasts = {
+    [CORAL]: {
+      slots:[294,886,1340],
+      runs:[
+        [[34,1620],[132,961],[283,849],[447,912],[532,1058],[580,1076]],
+        [[708,1066],[876,946],[988,942],[1166,1120],[1350,1100],[1499,1170],[1532,1194]],
+      ],
+    },
+    [EMBER]: {
+      slots:[260,817,1356],
+      runs:[
+        [[55,1590],[94,806],[207,788],[274,666],[420,692],[452,1010],[512,1062]],
+        [[676,1086],[788,1046],[877,1110],[996,1075],[1030,1243],[1064,1260]],
+        [[1190,901],[1231,803],[1419,827],[1492,958],[1512,1152]],
+        [[1571,1280],[1600,1249]],
+      ],
+    },
+    [GROVE]: {
+      slots:[318,869,1320],
+      runs:[
+        [[42,1506],[177,1103],[332,1048],[524,1154],[612,1136],[672,921],
+          [854,794],[992,890],[1090,1080],[1198,978],[1340,936],[1460,1038],[1512,1227],[1600,1268]],
+      ],
+    },
+  }
+  function coastGround(map,seed) {
+    const {width,height}=dimensions(map)
+    const mask=new Uint8Array(width*height), heights=Array(width).fill(height)
+    const random=rng(seed), phase=random()*Math.PI*2, drift=random()*Math.PI*2
+    for (const run of coasts[map].runs) {
+      for (let i=1;i<run.length;i++) {
+        const [a,y1]=run[i-1], [b,y2]=run[i]
+        for(let u=a;u<=b;u++) {
+          const base=y1+(y2-y1)*(.5-.5*Math.cos(Math.PI*(u-a)/(b-a)))
+          for(const x of [u,width-u]) {
+            const noise=20*Math.sin(x/86+phase)+11*Math.sin(x/40+drift)+4*Math.cos(x/13+phase)
+            const top=heights[x]=Math.round(base+noise)
+            let ceiling=height, floor=height
+            if(map===CORAL){
+              // Two sets of arches shelter players who dig through the sand.
+              const span=Math.min(((u-313)/163)**2,((u-948)/161)**2)
+              const r=135*Math.sqrt(Math.max(0,1-span))
+              const y=1240+35*Math.sin(x/90+phase)
+              ceiling=Math.max(top+78,Math.round(y-r))
+              floor=Math.round(y+r)
+            }else if(map===GROVE){
+              // The roots form a continuous lower route with a central opening.
+              ceiling=u>1464?top:Math.max(top+65,Math.round(1162+67*Math.sin(x/128+phase)))
+              floor=Math.round(1356+40*Math.sin(x/146+drift))
+              if(u>1464)heights[x]=floor
+            }
+            for(let y=top;y<ceiling;y++)mask[y*width+x]=1
+            for(let y=Math.max(floor,ceiling);y<height;y++)mask[y*width+x]=1
+          }
+        }
+      }
+    }
+    return {mask,heights}
+  }
   function ground(map, seed) {
     if (map === AURORA) return auroraGround(seed)
+    if (coasts[map]) return coastGround(map,seed)
     const r = rng(seed),
       a = r() * 4,
       b = r() * 6
@@ -334,9 +398,9 @@ const Tide = (() => {
       botRandom = rng(seed + 7149)
     // Keep the closest spawn away from the channel. Vary which seat gets the
     // outer shelf instead of always putting the last two players by the water.
-    const pairSlots = map === AURORA ? [308, 944, 1330] :
-      count <= 4 ? [222, 574] : map === 1 ? [198, 495, 649] : [195, 402, 612]
-    const duelX = map === AURORA ? 890 : 232
+    const pairSlots = coasts[map]?.slots ?? (map === AURORA ? [308, 944, 1330] :
+      count <= 4 ? [222, 574] : map === 1 ? [198, 495, 649] : [195, 402, 612])
+    const duelX = coasts[map]?.slots[1] ?? (map === AURORA ? 890 : 232)
     const spots = count === 2 ? [duelX, W - duelX] : pairSlots.flatMap((x) => [x, W - x])
     if (count > 2) {
       const order = rng(seed * 437 + map * 979 + 65)
@@ -410,7 +474,7 @@ const Tide = (() => {
       events: [],
       serial: 0,
       over: '',
-      crates: startingCrates(players, heights, sea, seed, map === AURORA, rules),
+      crates: startingCrates(players, heights, sea, seed, map >= AURORA, rules),
     }
     if (opts.teamCount) beginTurns(s, opts.teams, opts.teamCount, opts.turnOrder ?? 'teams')
     const solid = (x, y) =>
@@ -1519,6 +1583,7 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, turnPreview, openingMatch, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE,
+    defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

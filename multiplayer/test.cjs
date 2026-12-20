@@ -59,7 +59,7 @@ async function checkIslandVote(hostPage, guestPage, target) {
   await pick(hostPage, 0)
   await pick(guestPage, 2)
   for (const [i, p] of pages.entries()) {
-    await p.waitForFunction(() => roomOpts.selection.counts.join() === '1,0,1,0')
+    await p.waitForFunction(() => roomOpts.selection.counts.join() === '1,0,1,0,0,0,0')
     assert.equal(await p.getAttribute('.island[aria-pressed=true]', 'data-map'), String(i*2))
   }
   await hostPage.click('#close-vote')
@@ -69,7 +69,7 @@ async function checkIslandVote(hostPage, guestPage, target) {
   for (const p of pages) {
     assert(await p.evaluate(i => !ready && roomOpts.map === i && roomOpts.selection.tied &&
       $('map-name').textContent === maps[i], winner))
-    assert.equal(await p.locator('.island:disabled').count(), 4)
+    assert.equal(await p.locator('.island:disabled').count(), 7)
   }
   await hostPage.click('#edit-island')
   await hostPage.click('#open-vote')
@@ -119,7 +119,7 @@ async function test() {
     // Each player's volume follows them from the lobby into the game.
     await a.waitForFunction(() => roster.length === 2)
     await b.waitForFunction(() => seat === 1)
-    assert.equal(await b.locator('.island:disabled').count(), 4)
+    assert.equal(await b.locator('.island:disabled').count(), 7)
     assert.equal(await b.textContent('#map-name'), 'Skipper Isles')
     await a.click('.island[data-map="'+map+'"]')
     for (const p of [a,b]) {

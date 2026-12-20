@@ -551,7 +551,7 @@ function leave() {
   seat = -1
   round = -1
   history.replaceState({}, '', location.pathname)
-  start({ map: 0, count: 2, humans: 1, time: 35, seed: 32 })
+  start(Tide.openingMatch || { map: 0, count: 2, humans: 1, time: 35, seed: 32 })
   panel.close()
 }
 function roomMenu() {

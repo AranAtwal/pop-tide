@@ -227,7 +227,7 @@ night.lobby = (() => {
       tile.setAttribute('aria-pressed', String(i === (voting ? mine : map)))
       const n = counts?.[i]
       const votes = counts ? n + (n === 1 ? ' vote' : ' votes') : ''
-      tile.querySelector('.vote-count').textContent = votes
+      tile.querySelector('.vote-count').textContent = counts ? n : ''
       tile.setAttribute('aria-label', (voting ? 'Vote for ' : '') + maps[i] + (votes ? ', '+votes : ''))
     }
     const notice = $('map-notice')
