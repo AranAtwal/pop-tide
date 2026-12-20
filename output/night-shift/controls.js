@@ -1,7 +1,7 @@
 // Night Shift owns movement and shooting. Keep the shared menus and camera.
 ;(() => {
-  const { SHOTGUN, DYNAMITE } = Tide
-  const canAim = () => s.item < 2 || s.item === SHOTGUN || s.item === DYNAMITE
+  const { SHOTGUN, DYNAMITE, ROPE } = Tide
+  const canAim = () => Tide.charges(s.item) || s.item === SHOTGUN || s.item === DYNAMITE || s.item === ROPE
   const previousDown = window.onkeydown
   const previousUp = window.onkeyup
   const pan = canvas.onpointermove
@@ -89,7 +89,7 @@
       cmd('fire')
       return
     }
-    if (s.item >= 2) {
+    if (!Tide.charges(s.item)) {
       mouse = coords(e)
       const {x,y} = world()
       cmd('place',x,y)
@@ -127,7 +127,7 @@
     const jump = jumpKeys[key]
     if (jump || key.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
-    if (/^Digit[1-7]$/.test(key)) {
+    if (/^Digit[1-9]$/.test(key) && Number(key.at(-1))<=items.length) {
       if (myTurn()) {
         audioStart()
         tip = ''
@@ -160,7 +160,7 @@
       <tr><td>Backflip</td><td>S</td></tr>
       <tr><td>Aim</td><td>Move the mouse</td></tr>
       <tr><td>Fire</td><td>Left click</td></tr></table>
-      <p><strong>Teams</strong> &nbsp; Choose the number of teams beside Match setup. The letter by each name marks their team. Friendly fire is on. The last team with anyone alive wins.</p>
+      <p><strong>Teams</strong> &nbsp; Choose the number of teams beside Match setup. Teammates share a colour and the same symbol underfoot. Friendly fire is on. The last team with anyone alive wins.</p>
       <p><strong>Turn order</strong> &nbsp; Alternate teams gives each side a turn and rotates through its survivors. In a 1v3 the solo player acts between each opponent. Individual turns follows the player list instead. Press P to pass.</p>
       <p><strong>Rounds</strong> &nbsp; With alternating teams, a round ends when every survivor has played and the teams finish that rotation. After four rounds the tide rises at every handoff. Winged drops count turns.</p>
       <p><strong>Stamina</strong> &nbsp; Each turn gives you eight seconds of walking or three jumps. Walking drains the bar as you move. A jump or backflip costs one full section. Aiming and firing are free. Save stamina for your retreat.</p>
@@ -173,6 +173,8 @@
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>
       <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
       <p><strong>7 Air Strike</strong> &nbsp; Click to call five bombs over the marked strip. They hit the first thing below them.</p>
+      <p><strong>8 Grappling Rope</strong> &nbsp; Click a nearby ledge to reel in and vault onto it. Space releases early. Each successful hook costs one stamina section. Land safely to keep your shot.</p>
+      <p><strong>9 Sniper Rifle</strong> &nbsp; Aim along the dotted line. Hold left click to cycle damage and recoil, then release. A full shot deals 80 HP. Fire down to launch yourself upwards. Cover stops the shot. Esc cancels.</p>
       <p class="mini">Each turn starts with the whole map in view. Scroll over a target to zoom, right-drag to pan and press F for the full map. Right click toggles the tray. Hold E to speed up bots. P passes. Press R to preview the selected weapon on the opening island, or replay the last shot.</p>`)
   }
   $('help').onclick = help

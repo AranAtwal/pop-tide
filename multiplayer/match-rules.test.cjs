@@ -1,7 +1,7 @@
 const {test} = require('node:test')
 const assert = require('node:assert/strict')
 const Tide = require('../output/night-shift/arena')
-const single = {ammo:[0,0,0,0,-1,0,0], nearby:-1, gold:[], every:0, health:false, bundle:[]}
+const single = {ammo:[0,0,0,0,-1,0,0,0,0], nearby:-1, gold:[], every:0, health:false, bundle:[]}
 function until(a, check, maxTicks=2400) {
   while (!check() && maxTicks-- > 0) a.tick()
   assert(check(), 'Timed out in '+a.s.phase+' on turn '+a.s.n)
@@ -16,7 +16,7 @@ test('Standard matches preserve opening loadouts, island supplies and turn behav
   for (const map of Tide.maps.keys()) {
     const opts = {map, seed:54565, humans:6, count:6}
     const implicit = Tide.make(opts), standard = Tide.make({...opts,rules:Tide.defaultRules})
-    assert.deepEqual(standard.s.players[0].ammo,[-1,3,1,2,2,1,1])
+    assert.deepEqual(standard.s.players[0].ammo,[-1,3,1,2,2,1,1,2,1])
     for (let i=0;i<5;i++) {
       assert.deepEqual(standard.s,implicit.s)
       pass(implicit)
@@ -27,14 +27,14 @@ test('Standard matches preserve opening loadouts, island supplies and turn behav
 
 test('Reject bad quantities, disabled supply targets, duplicates and empty active drops', () => {
   for (const change of [
-    {ammo:[1,1,-1,-1,1,1,1]}, {ammo:[4]}, {ammo:[-1,2.5,0,0,0,0,0]},
-    {ammo:[-1,10,0,0,0,0,0]}, {nearby:4}, {gold:[1,1]}, {gold:[8]}, {bundle:[-1]},
+    {ammo:[1,1,-1,-1,1,1,1,0,0]}, {ammo:[4]}, {ammo:[-1,2.5,0,0,0,0,0,0,0]},
+    {ammo:[-1,10,0,0,0,0,0,0,0]}, {nearby:4}, {gold:[1,1]}, {gold:[Tide.items.length]}, {bundle:[-1]},
     {every:1}, {every:7}, {health:1}, {extra:true},
   ]) assert.equal(Tide.validRules({...single,...change}), false)
 })
 
 test('No rockets after Sprout, rejected selection, shotgun pump or turn handoff', () => {
-  const rules = {...single,ammo:[0,0,0,-1,-1,0,0]}
+  const rules = {...single,ammo:[0,0,0,-1,-1,0,0,0,0]}
   const a = Tide.make({humans:2,rules}), {s} = a
   a.command('select',3)
   a.command('place',700,180)
@@ -53,7 +53,7 @@ test('No rockets after Sprout, rejected selection, shotgun pump or turn handoff'
 })
 
 test('Last rocket is spent, unlimited grenades stay unlimited and other seats keep their ammo', () => {
-  const a = Tide.make({humans:2,rules:{...single,ammo:[1,-1,0,0,0,0,0]}}), {s}=a
+  const a = Tide.make({humans:2,rules:{...single,ammo:[1,-1,0,0,0,0,0,0,0]}}), {s}=a
   a.command('aim',1,65)
   a.command('charge','mouse')
   a.command('fire')
@@ -89,7 +89,7 @@ test('Custom starting crates and winged bundle give only configured items, one d
   pass(a)
   collect(winged()[0])
   assert.equal(p.hp,40)
-  assert.deepEqual(p.ammo,[1,0,1,0,-1,1,1])
+  assert.deepEqual(p.ammo,[1,0,1,0,-1,1,1,0,0])
   pass(a)
   assert.equal(winged().length,0)
   pass(a)
@@ -100,7 +100,7 @@ test('Custom starting crates and winged bundle give only configured items, one d
 })
 
 test('Bots play restricted matches without launching unavailable weapons', () => {
-  for (const item of [1,4,5,6]) {
+  for (const item of [1,4,5,6,Tide.SNIPER]) {
     const ammo = Tide.items.map((_,i)=>i===item?-1:0)
     const a = Tide.make({humans:0,map:2,seed:1,rules:{...single,ammo}})
     let fired = false

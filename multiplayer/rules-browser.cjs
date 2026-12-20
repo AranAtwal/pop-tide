@@ -21,7 +21,18 @@ async function test() {
     }
     await a.goto(site)
     await a.click('#menu')
+    // A saved pre-expansion preset must load without enabling new items.
+    await a.evaluate(()=>{
+      const rules={...Tide.defaultRules,ammo:[-1,2,1,2,2,1,1]}
+      localStorage.setItem('pop-tide.rules.v1',JSON.stringify([{name:'Classic',time:35,rules}]))
+    })
     await a.click('#show-rules')
+    await a.selectOption('#preset','Classic')
+    assert.equal(await a.inputValue('#ammo-1'),'2')
+    assert(await a.evaluate(()=>items.slice(7).every((_,i)=>$('ammo-'+(i+7)).value==='off')))
+    a.once('dialog',d=>d.accept())
+    await a.click('#remove-preset')
+    await a.selectOption('#preset','Standard')
     assert(await a.isHidden('#save-form'))
     await a.click('#save-as')
     await a.fill('#preset-name','Duplicate')
@@ -96,7 +107,7 @@ async function test() {
     await a.click('#begin')
     for (const p of [a,b]) {
       await p.waitForFunction(()=>ready && round===1 && !document.querySelector('dialog[open]'))
-      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0]])
+      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0,0]])
     }
     const fire = () => a.locator('main > canvas').click({position:{x:675,y:230}})
     await fire()

@@ -40,7 +40,7 @@ async function localRooms(t) {
 }
 
 const custom = {
-  ammo: [0, 6, 1, 2, -1, 1, 0],
+  ammo: [0, 6, 1, 2, -1, 1, 0, 0, 0],
   nearby: -1, gold: [], every: 0, health: false, bundle: [],
 }
 

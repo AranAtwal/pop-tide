@@ -92,6 +92,16 @@ night.voice = (() => {
       clink(2160,.65,.052)
       hit('noise',470,1950,.28,.36,.025,.045)
       hit('triangle',216,460,.21,.09,.043,.031)
+    }else if(item===Tide.SNIPER){
+      // A single sharp report, a distant reply, then a metallic bolt.
+      hit('noise',10900,2300,.071,.62)
+      hit('low',6500,360,.23,.62,.005)
+      hit('triangle',580,73,.11,.16)
+      hit('sine',142,49,.29,.33,.01)
+      hit('noise',2600,440,.36,.29,.158)
+      hit('low',1600,195,.36,.27,.274)
+      hit('noise',620,3800,.074,.19,.34)
+      clink(1235,.46,.39)
     }else if(item===SHOTGUN){
       hit('noise',7400,860,.104,.52)
       hit('low',6400,240,.34,.65,.006)
@@ -166,6 +176,11 @@ night.voice = (() => {
     if(!boot())return
     const {k,v,player}=e
     if(k==='fire')launch(v)
+    else if(k==='hook'){
+      clink(1240,.65)
+      hit('noise',600,3800,.4,.15,.02,.08)
+      note('triangle',170,630,.32,.055)
+    }else if(k==='unhook')clink(880,.38)
     else if(k==='pop')detonate(state.item)
     else if(k==='chip'){
       hit('noise',4900,450,.12,.23)
@@ -239,7 +254,7 @@ night.voice = (() => {
   }
   function fly(st){
     const b=st.shots[0]
-    if(!b||b.item===1||b.item===SHOTGUN)return stopFlight()
+    if(!b||b.item===1||b.item===SHOTGUN||b.item===Tide.SNIPER)return stopFlight()
     const {item,age,vy}=b,t=sound.currentTime
     if(flight&&(flight.item!==item||age<flight.age||t-flight.time>.27))stopFlight()
     flight??={item,voices:[]}

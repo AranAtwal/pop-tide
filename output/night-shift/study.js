@@ -2,7 +2,7 @@
 ;(() => {
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
-  const {SHOTGUN,DYNAMITE,AIRSTRIKE,raid}=Tide
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE,ROPE,SNIPER,raid}=Tide
   const {backdrop}=night
   const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
@@ -21,6 +21,12 @@
     for(let i=1;i<960;i++){
       demo.tick()
       if(item<2&&i===117)cmd('fire')
+      if(item===SNIPER && i===1){
+        const target=st.players[st.map===Tide.CORAL?3:5]
+        cmd('aim',Math.sign(target.x-p.x),Math.atan2(p.y-2-target.y,Math.abs(target.x-p.x))*180/PI)
+        cmd('charge','mouse')
+      }
+      if(item===SNIPER && i===189)cmd('fire')
       if(item===SHOTGUN){
         const target=st.players[5]
         if(i===1||i===157)cmd('aim',Math.sign(target.x-p.x),Math.atan2(p.y-2-target.y,Math.abs(target.x-p.x))*180/PI)
@@ -50,7 +56,7 @@
   for(const [i,b] of buttons.entries()){
     const p=b.querySelector('canvas').getContext('2d')
     p.imageSmoothingEnabled=false
-    p.save();p.translate(48,50);p.rotate(i===0||i===SHOTGUN ? -.55 : i===1 ? .23 : 0)
+    p.save();p.translate(48,50);p.rotate(i===0||i===SHOTGUN||i===SNIPER ? -.55 : i===1 ? .23 : 0)
     p.drawImage(icons[i],-48,-48,96,96);p.restore()
   }
   function stash(){
@@ -136,7 +142,7 @@
   }
   function watch(){
     if(replay)return leaveReplay()
-    if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
+    if(!clip||s.rope||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
     if(clip.example){
       if(!Tide.weapons[s.item]||s.phase!=='aim')return
       clip=samples[s.map*items.length+s.item]??=openingShot(s.item)
@@ -254,6 +260,10 @@
       kick=1
       const p=st.players[st.turn],a=p.angle*PI/180
       if(v===AIRSTRIKE)flyover=0
+      if(v===SNIPER){
+        rattle=Math.max(rattle,2+p.last*3)
+        burst(x+39*cos(a)*p.dir,y-10-39*sin(a),8,[F,'#80faff',Y],150,0,65)
+      }
       if(v===SHOTGUN){
         rattle=Math.max(rattle,2.6)
         burst(x+27*cos(a)*p.dir,y-10-27*sin(a),13,[F,Y,'#ff9233'],91,4,140)
@@ -265,7 +275,7 @@
     }
     if(k==='chip'){
       const p=st.players[st.turn]
-      shocks.push({x,y,u:p.x/2,v:p.y/2-10,age:0,life:.16,kind:k})
+      shocks.push({x,y,u:(e.fromX??p.x)/2,v:(e.fromY??(p.y-20))/2,age:0,life:.16,kind:k})
       burst(x,y,16,[F,'#fff7a7','#ffae45','#963634'],116,50,472)
     }
     if(k==='pop'){
@@ -348,12 +358,24 @@
     if(!online||!st.dynamiteSide)return null
     return game.placement(p.x+st.dynamiteSide,p.y,DYNAMITE)
   }
+  function tether(p,spot,preview){
+    const x=p.x/2+13*p.dir,y=p.y/2-11,u=spot.x/2,v=spot.y/2
+    g.save()
+    g.beginPath();g.moveTo(x,y);g.lineTo(u,v)
+    if(preview)g.setLineDash([4,5])
+    g.strokeStyle=K;g.lineWidth=4;g.stroke()
+    g.strokeStyle=preview?'#6affdc':Y;g.lineWidth=2;g.stroke()
+    g.restore()
+    disc(u,v,7,7,K);disc(u,v,5,5,'#6affdc');disc(u,v,3,3,K)
+    cross(u,v,F,2)
+  }
   function aim(p,t,s,preview){
     if(!p.ground || (p.walking&&s.item!==DYNAMITE) || p.prep) return
-    if(s.item>=2&&s.item!==SHOTGUN){
+    if(!Tide.charges(s.item)&&s.item!==SHOTGUN){
       if(replay||(!myTurn()&&!preview))return
       const {x,y}=world(),pos=s.item===DYNAMITE?preview:game.placement(x,y,s.item)
       if(!pos)print('X',s.item===DYNAMITE?p.x/2+(x>=p.x?17:-17):x/2,s.item===DYNAMITE?p.y/2-7:y/2,'#ff4435',2)
+      else if(s.item===ROPE)tether(p,pos,true)
       else if(s.item===AIRSTRIKE){
         // Five drop lines stop at the first layer of cover. Show the row even over water.
         for(const b of Tide.drops(pos.x)){
@@ -387,8 +409,8 @@
       }
       return
     }
-    if(!replay&&(s.practice||s.item===SHOTGUN)){
-      const direct=s.item===SHOTGUN
+    const direct=s.item===SHOTGUN||s.item===SNIPER
+    if(!replay&&(s.practice||direct)){
       const b=game.launch(p,s.item,direct?1:s.power||p.last||.83)
       for(let j=0;j<480;j++){
         const hit=game.trace(b)
@@ -398,7 +420,7 @@
         }
         if(direct){
           if(b.y<0)break
-          if(j>1)rect(b.x/2,b.y/2,3,1,'#fff3ada6')
+          if(j>1)rect(b.x/2,b.y/2,3,2,s.item===SNIPER?'#a7ffff':'#fff3ada6')
         }else if(j>4&&j%5===0){disc(b.x/2,b.y/2,2,2,K);disc(b.x/2,b.y/2,1,1,j>39?Y:F)}
       }
     }
@@ -485,7 +507,7 @@
       const escaping=i===st.turn&&st.retreat>0&&!p.bot
       const label=p.name+' '+p.hp
       const width=night.measure(label)
-      const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(st.item<2||st.item===SHOTGUN)
+      const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||st.item===SHOTGUN)
         ? -(width/2+13)*p.dir:0
       const centre=R(left+p.x*.5*scale)
       if(centre<0||centre>800)continue
@@ -624,7 +646,7 @@
       rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
       if(inControl)rec.contact=null
       night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:impactPose(rec.pose,rec.contact),
-        recoil:active&&!rec.pose?kick:0,land:rec.land,reduced,look,
+        recoil:active&&(!rec.pose||st.item===SNIPER)?kick:0,attached:active&&!!st.rope,land:rec.land,reduced,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
       if(rec.contact){
         rec.contact.age+=d
@@ -648,7 +670,7 @@
     buttons.forEach((el,i)=>{
       el.classList.toggle('selected',st.item===i)
       const loaded=st.secondShell&&i===SHOTGUN
-      el.disabled=!myTurn()||!!st.power||(st.secondShell?!loaded:!p.ammo[i])||(i===3&&st.grew)
+      el.disabled=!myTurn()||!!st.power||!!st.rope||(st.secondShell?!loaded:!p.ammo[i])||(i===3&&st.grew)
       const v=loaded?'1/2':p.ammo[i]<0?'∞':String(p.ammo[i])
       if(el.children[1].textContent!==v)el.children[1].textContent=v
     })
@@ -756,8 +778,8 @@
     }
     print(p.name+(p.bot&&p.team==null?' / CPU':''),56,401,color,1,1,0)
     print('TURN '+(st.n+1),175,401,F,1,0,1)
-    print(st.item<2?Math.round(p.angle)+'°  '+power:items[st.item][0],56,414,F,1,0,0)
-    if(st.item<2){
+    print(Tide.charges(st.item)?Math.round(p.angle)+'°  '+power:items[st.item][0],56,414,F,1,0,0)
+    if(Tide.charges(st.item)){
       rect(113,410,62,7,K);rect(114,411,60,4,'#49415b')
       if(meter)rect(114,411,60*meter,4,meter>.9?'#ff5141':'#a3f441')
       if(p.last)rect(114+59*p.last,409,1,9,Y)
@@ -784,11 +806,16 @@
         'Rocket Launcher  /  Explodes on impact','Grenade  /  3s fuse  /  No wind',
         'Blink  /  Teleport and end turn','Sprout  /  Grow a platform',
         st.secondShell?'Shotgun  /  One shell left':'Shotgun  /  Two shots',
-        'Dynamite  /  4s fuse','Air Strike  /  Five bombs'
+        'Dynamite  /  4s fuse','Air Strike  /  Five bombs',
+        st.rope?'Reeling in  /  Space to release':'Grappling Rope  /  1 stamina section',
+        st.power?'Sniper Rifle  /  '+Tide.rifleDamage(st.power)+' damage':'Sniper Rifle  /  Up to 80 damage'
       ][st.item]
       const note=st.secondShell?title:tip||(st.practice&&st.item<2?'Practice aim':title)
       print(note,400,fold?423:397,Y,1,1)
       const hint=st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
+        st.item===SNIPER?'Hold to charge damage and recoil  /  Fire down to launch yourself':
+        st.rope?'Space to let go early  /  Land to take your shot':
+        st.item===ROPE?(!Tide.jumpsLeft(st.stamina)?'Need 1 stamina section  /  Choose another tool':'Click a ledge to hook  /  Green ring marks your anchor'):
         !st.stamina&&st.item===DYNAMITE?'No stamina to retreat  /  Click to plant anyway':
         !st.stamina?'Out of stamina  /  Aim and fire or press P to pass':
         st.item===SHOTGUN?(st.secondShell?'Aim again and click for your second shot':'Click to fire  /  Aim again after the pump'):
@@ -918,6 +945,7 @@
     night.teamMarks(st.players,scale)
     players(st,t,d)
     ctx.restore()
+    if(st.rope)tether(st.players[st.turn],st.rope,false)
     const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview)
     particles(d)
     if(flyover!==null){
@@ -932,6 +960,10 @@
       const owner=st.players[st.turn]
       if(b.item===AIRSTRIKE){
         if(b.age>=b.release)night.bomb(x,y)
+      }else if(b.item===SNIPER){
+        line(b.fromX/2,b.fromY/2,x,y,'#86fffe75',2)
+        line(x-b.vx*.003,y-b.vy*.003,x,y,F,2)
+        cross(x,y,'#ccffff',3)
       }else if(b.item===SHOTGUN){
         line(owner.x/2,owner.y/2-10,x,y,'#ffe9adba')
         disc(x,y,3,2,Y);rect(x-1,y-1,3,3,F)
@@ -991,7 +1023,7 @@
     const view=night.syncInput?.()||s
     record(t,d,events)
     if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
-    $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
+    $('review').hidden=!clip||online||!!s.rope||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     draw(view,t,d,events)
   }
   requestAnimationFrame(frame)

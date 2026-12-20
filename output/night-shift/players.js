@@ -51,6 +51,27 @@
       disc(0,0,6,8,K);disc(0,0,5,7,'#b876fa');disc(0,0,3,5,'#49358b')
       line(1,-5,-2,0,'#adffff',2);line(2,0,-1,4,'#adffff',2)
       rect(-2,0,6,2,'#adffff')
+    }else if(i===Tide.ROPE){
+      // Copper reel, bright cord and a three-prong steel hook.
+      line(-6,5,5,-6,K,4);line(-6,5,5,-6,Y,2)
+      disc(-4,4,6,6,K);disc(-4,4,5,5,'#cc5833')
+      disc(-4,4,4,4,Y);disc(-4,4,3,3,K);disc(-4,4,2,2,'#fc9252')
+      for(const [a,b,x,y] of [[3,-4,9,-10],[3,-4,0,-8],[3,-4,7,0],[0,-8,-3,-6],[7,0,9,-3]]){
+        line(a-1,b-1,x-1,y-1,K,4);line(a,b,x,y,'#90ffff',2)
+      }
+      rect(2,-5,3,3,F)
+    }else if(i===Tide.SNIPER){
+      // Long fluted barrel and oversized blue optic above a violet chassis.
+      rect(-10,-2,22,4,K);rect(2,-1,9,1,'#caebff')
+      rect(8,-2,4,5,K);rect(9,-1,2,3,'#6c6a96');rect(9,-1,2,1,F)
+      rect(-11,-2,5,8,K);rect(-10,-1,3,6,'#9a6aff')
+      rect(-9,-2,13,6,K);rect(-8,-1,11,4,'#6231ac')
+      rect(-10,-1,13,2,'#d1a0ff');rect(-3,0,5,1,'#84ffff')
+      rect(-6,3,4,4,K);rect(-5,3,2,3,'#9767fb')
+      rect(-6,-6,9,5,K);rect(-5,-5,6,2,'#9988c8');rect(-4,-5,4,1,F)
+      rect(-2,-7,3,2,K);rect(-1,-7,1,1,Y)
+      disc(3,-5,3,4,K);disc(3,-5,2,3,'#248bc4')
+      rect(3,-7,2,4,'#40fff5');rect(3,-7,1,2,F)
     }else if(i===SHOTGUN){
       // Walnut stock, double rail, brass breech and a ribbed pump.
       rect(-11,-2,11,6,K);rect(-11,1,5,5,K);rect(-10,0,7,3,'#ba532b')
@@ -252,6 +273,29 @@
     dot(26,-4.3,1,1,hot,K,.7)
     dot(29,0,1.1,2.8,K)
   }
+  function rifle(charge,recoil){
+    shape('M2 -2H24V3H16L14 7H11L12 3H2Z','#7541c2')
+    flat('M5 -1.5H24V.4H5Z','#d5a3ff')
+    line('M16 2.7Q18 8 21 3M18 2.6L18.6 4',.85)
+    shape('M22 -1.5H37V1.5H22Z','#696b90')
+    line('M23 -0.7H36',.86,shine)
+    shape('M34 -2.4H39V2.4H34Z','#454360')
+    flat('M34.5 -1.8H38.5V-.3H34.5Z','#bbbfe5')
+    line('M36 -2V2',.85,gold)
+    dot(39,0,1.1,2.4,K)
+    // The bolt snaps back with the stock. Three lights follow the charge.
+    const bolt=16-4*recoil
+    joint(bolt,-1,bolt+2,2,1.5,K)
+    dot(bolt+2,2,1.2,1.2,gold,K,.68)
+    for(let j=0;j<3;j++)dot(25+3*j,0,.92,.92,charge>(j+1)*.3?'#76fffc':'#312449')
+    shape('M13 -2V-6H15V-2ZM21 -2V-6H23V-2Z','#626486',K,.85)
+    shape('M11 -8H24V-4H11Z','#5a527e')
+    line('M12 -6.8H23',1.05,'#d9ceff')
+    shape('M16 -10H20V-8H16Z',gold,K,.85)
+    shape('M10 -9H13V-3H10ZM22 -8L27 -10V-2L22 -4Z','#483964')
+    dot(27,-6,1.9,4,'#32e6f5',K)
+    dot(27.5,-7.4,.68,1.55,shine)
+  }
   function grenade(){
     dot(-4,-5.4,2.1,2.1,'#abb5c6',K,.96)
     dot(-4,-5.4,.9,.9,K)
@@ -262,9 +306,12 @@
     line('M-4.88 -.99H5M-4.95 2.63H4.94M-1.5 -4.55Q-2.7 .8 -1.5 6.47M1.5 -4.55Q2.7 .8 1.5 6.47',.88,'#203632')
     line('M-3.46 -1.94L-2.62 -2.74M-.96 .1H.27',1,'#edff86')
   }
-  function grip(x,y,[v,m,l]){
+  function forearm(x,y,color){
     joint(5,1,x,y,4.2,K)
-    joint(5,1,x,y,2.4,m)
+    joint(5,1,x,y,2.4,color)
+  }
+  function grip(x,y,[v,m,l],armBehind=false){
+    if(!armBehind)forearm(x,y,m)
     c.save();c.translate(x-13,y+5)
     shape('M9.8 -5.1Q9.3 -7.8 11.25 -7.2Q12 -8.56 13.29 -7.79Q14.47 -8.86 15.7 -7.25Q17.74 -5.33 15.33 -3.12Q13.04 -.9 10.75 -2.6Z',v,K,.91)
     line('M11.3 -7.23L12.12 -6.1M13.3 -7.8L14.1 -6.72',.51)
@@ -283,6 +330,15 @@
         grenade();c.restore()
       }
       grip(x,y+5,colors)
+    }else if(item===Tide.ROPE){
+      dot(13,-1,5,5,'#cc5833',K)
+      dot(13,-1,3.4,3.4,gold,K)
+      dot(13,-1,1.42,1.42,K)
+      if(aim){
+        line('M15 -5L21 -11M17 -8L14 -11L12 -9M17 -8L20 -5L22 -7',3)
+        line('M15 -5L21 -11M17 -8L14 -11L12 -9M17 -8L20 -5L22 -7',1.45,'#90ffff')
+      }
+      grip(12,5,colors)
     }else if(item===DYNAMITE){
       // Keep the placed bundle and the blast ring visible at the player's feet.
       grip(12,4,colors)
@@ -295,18 +351,21 @@
       grip(12,4,colors)
     }else{
       // Pivot about the true launch origin, independent of crouch and breathing.
-      const pump=item===SHOTGUN
-      const angle=a+(pump?recoil*.12:0),slide=recoil*(pump?6:5)
+      const pump=item===SHOTGUN,scoped=item===Tide.SNIPER
+      const angle=a+recoil*(scoped ? .18 : pump ? .12 : 0),slide=recoil*(scoped?9:pump?6:5)
+      const x=(scoped?23:pump?18:13.5)-slide,y=scoped?5:4
+      const gx=x*cos(angle)+y*sin(angle),gy=y*cos(angle)-x*sin(angle)
+      if(scoped)forearm(gx,gy,colors[1])
       c.save();c.rotate(-angle);c.translate(-slide,0)
-      if(pump)shotgun()
+      if(scoped)rifle(charge,recoil)
+      else if(pump)shotgun()
       else launcher()
       if(recoil>.54){
-        c.translate(29,0)
+        c.translate(scoped?39:29,0)
         shape('M0 -1L6 -5L5 -2L12 0L5 2L6 5L0 1Z','#fff9bb','#ff892e',1)
       }
       c.restore()
-      const x=(pump?18:13.5)-slide
-      grip(x*cos(angle)+4*sin(angle),4*cos(angle)-x*sin(angle),colors)
+      grip(gx,gy,colors,scoped)
     }
     c.restore()
   }
@@ -557,7 +616,7 @@
     const colors=paletteFor(i,p.team)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
-    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
+    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1||state.attached)
     const touching=land&&p.ground&&!p.prep
     const wince=contact ? contact.age<.045+.06*contact.weight : touching&&land.fall&&land.age<.17
     const startle=contact?.heavy&&!wince&&contact.age<.354 ?

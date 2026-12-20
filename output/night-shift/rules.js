@@ -29,6 +29,13 @@ night.rules = (() => {
     if (editing) {
       try {
         const entries = JSON.parse(localStorage.getItem(key) || '[]')
+        // Existing seven-slot presets keep their exact loadout. New gear
+        // starts off until its owner chooses to include it.
+        for (const entry of entries) {
+          const ammo = entry?.rules?.ammo
+          if (Array.isArray(ammo) && ammo.length === 7)
+            while (ammo.length < items.length) ammo.push(0)
+        }
         saved = entries.filter(p => typeof p?.name === 'string' && p.name.length <= 24 &&
           times.includes(p.time) && Tide.validRules(p.rules))
       } catch { /* Private browsing can block storage. Applying rules still works. */ }
@@ -99,7 +106,7 @@ night.rules = (() => {
       $('apply-rules').disabled = $('save-as').disabled = !valid
       feedback.textContent = valid ? '' : r.every && !r.health && !r.bundle.length ?
         'Add health or an item to winged drops, or switch drops off.' :
-        'Set one attack to Unlimited. Blink and Sprout are utilities.'
+        'Set one attack to Unlimited. Blink, Sprout and Grappling Rope are utilities.'
     }
     for (const [i] of items.entries()) {
       const select = $('ammo-'+i)

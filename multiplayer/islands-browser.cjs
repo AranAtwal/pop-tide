@@ -52,6 +52,50 @@ async function main() {
     const layout = p=>p.evaluate(()=>[game.heights, s.players.map(q=>[q.x,q.y]), s.seed])
     assert.deepEqual(await layout(a),await layout(b))
     console.log('Default, all new previews, vote and shared opening terrain passed')
+    const from = await a.evaluate(()=>who().x)
+    await a.keyboard.press('8')
+    await both(p=>p.waitForFunction(()=>s.item===Tide.ROPE))
+    const ledge = await a.evaluate(()=>{
+      function crossing(game) {
+        const p = game.s.players[0]
+        for (let d = 520; d >= 210; d -= 5) {
+          for (const sign of [-1,1]) {
+            const x = Math.round((p.x + sign*d)*.4)
+            const y = Math.ceil(game.heights[Math.floor(x/.4)]*.4)
+            const anchor = game.placement(x/.4, y/.4, Tide.ROPE)
+            if (anchor && Math.abs(anchor.x-p.x) > 200 && Math.abs(anchor.y-y/.4) < 10)
+              return [x, y]
+          }
+        }
+      }
+      return crossing(game)
+    })
+    assert.ok(ledge)
+    await a.mouse.click(...ledge)
+    await b.waitForFunction(()=>!!s.rope)
+    await a.reload()
+    await both(p=>p.waitForFunction(()=>ready && round===1 && !s.rope && who().ground && who().ammo[Tide.ROPE]===1))
+    assert.ok(await a.evaluate(x=>myTurn() && who().hp===100 && Math.abs(who().x-x)>175 && s.item===0,from))
+    assert.deepEqual(await layout(a),await layout(b))
+    await a.keyboard.press('9')
+    await both(p=>p.waitForFunction(()=>s.item===Tide.SNIPER))
+    await b.keyboard.press('1')
+    const [x,y] = await a.evaluate(()=>[Math.round(who().x*.4), Math.round((who().y+160)*.4)])
+    await a.mouse.move(x,y)
+    await a.mouse.down()
+    await a.waitForFunction(()=>s.chargeDir===-1 && s.power>.75)
+    await a.mouse.up()
+    await both(p=>p.waitForFunction(()=>!s.players[0].ground && s.players[0].ammo[Tide.SNIPER]===0))
+    await both(p=>p.waitForFunction(()=>s.n===1 && s.turn===1))
+    const result = p=>p.evaluate(()=>[s.players[0].lastPower[Tide.SNIPER], s.players[0].hp, s.changes])
+    const [power,hp,edits] = await result(b)
+    assert.ok(power>.6 && hp===100 && edits.length===1)
+    assert.deepEqual(await result(a),await result(b))
+    await b.reload()
+    await b.waitForFunction(()=>ready && myTurn() && seat===1)
+    assert.deepEqual(await result(a),await result(b))
+    assert.deepEqual(await layout(a),await layout(b))
+    console.log('Rope through refresh, charged recoil, handoff and terrain after rejoin passed')
     assert.deepEqual(errors,[])
   } finally {
     await browser?.close()

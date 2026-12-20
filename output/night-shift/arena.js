@@ -17,7 +17,7 @@ const Tide = (() => {
     : { width: W, height: H, sea }
   const demoMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const openingMatch = { ...demoMatch, map: CORAL }
-  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6
+  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, ROPE = 7, SNIPER = 8
   // Keep the original 188 ticks to full power and the 65.525% opening
   // practice shot at tick 117. Run the same exponential curve backwards.
   const chargeTicks = 188, chargeCurve = 0.957606255
@@ -53,6 +53,8 @@ const Tide = (() => {
     ['Shotgun', 'Two straight shots. Click once for each shell.'],
     ['Dynamite', 'Click either side to plant nearby. Run for cover!'],
     ['Air Strike', 'Click to drop five bombs in a row from above.'],
+    ['Grappling Rope', 'Click a ledge to reel in. Space releases early.'],
+    ['Sniper Rifle', 'Charge for more damage and stronger recoil.'],
   ]
   // Each speed is in world pixels per second. Use the same profile for preview,
   // launch, AI evaluation and live impact.
@@ -63,12 +65,16 @@ const Tide = (() => {
     { speed: 3800, gravity: 0, wind: 0, radius: 31, damage: 26, kick: 94, lift: 157 },
     { gravity: 0, wind: 0, radius: 116, damage: 76, kick: 238, lift: 414, fuse: 4 },
     { gravity: 980, wind: 0, radius: 46, damage: 29, kick: 78, lift: 167 },
+    null, // Grappling Rope is a movement tool.
+    { speed: 5400, gravity: 0, wind: 0, radius: 10, damage: 80, recoil: 395 },
   ]
+  const charges = item => item === 0 || item === 1 || item === SNIPER
+  const rifleDamage = power => Math.round(weapons[SNIPER].damage * power)
   const damageRange = item => 17 + weapons[item].radius * 1.6
   // -1 means unlimited. Zero means no starting ammo. An item with zero
   // ammo is only available if a supply source explicitly offers it.
   const defaultRules = {
-    ammo: [-1, 3, 1, 2, 2, 1, 1],
+    ammo: [-1, 3, 1, 2, 2, 1, 1, 2, 1],
     nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
     every: 3, health: true, bundle: [1, 2],
   }
@@ -462,6 +468,7 @@ const Tide = (() => {
       changes: [],
       item: firstAttack(players[0]),
       dynamiteSide: 0,
+      rope: null,
       secondShell: false,
       tilt: 0,
       tiltAge: 0,
@@ -493,6 +500,7 @@ const Tide = (() => {
       s.power = s.chargeTick = s.chargeDir = 0
     }
     function settle(delay = 1) {
+      if (s.rope) unhook(active())
       clearSteps(active())
       s.phase = 'settle'
       s.secondShell = false
@@ -504,6 +512,7 @@ const Tide = (() => {
       clearCharge()
     }
     function placement(x, y, item) {
+      if (item === ROPE) return anchor(x, y)
       if (item === AIRSTRIKE) {
         const edge = 2 * raid.spacing + 1
         return { x: clamp(x, edge, W - edge), y: clamp(y, raid.height, s.tide) }
@@ -550,6 +559,60 @@ const Tide = (() => {
         s.stamina = 0
         s.move = 0
       }
+    }
+    // Trace the live terrain, not the original height map. A click just
+    // above a lip can catch its edge, but never anything through a wall.
+    function anchor(x, y) {
+      const p = active()
+      if (s.rope || !p.ground || p.prep || !p.ammo[ROPE] || !jumpsLeft(s.stamina) ||
+          !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= W || y < 0 || y >= s.tide) return null
+      const dx = x - p.x, dy = y - bodyY(p), d = Math.hypot(dx, dy)
+      if (!d) return null
+      for (let i = 1; i <= Math.min(720, d + 8); i++) {
+        const u = p.x + dx * i / d, v = bodyY(p) + dy * i / d
+        if (solid(u, v)) return i >= 60 && v < s.tide ? { x: u, y: v } : null
+      }
+      return null
+    }
+    function hook(p, spot) {
+      clearSteps(p)
+      s.move = s.tilt = 0
+      spendStamina(jumpCost)
+      s.rope = { ...spot, ticks: 0 }
+      if (spot.x !== p.x) p.dir = Math.sign(spot.x - p.x)
+      p.ground = false
+      p.jumpKind = 'rope'
+      p.takeoff = null
+      p.vx = p.stride = 0
+      p.vy = -260
+      event('hook', spot.x, spot.y, 0, s.turn)
+    }
+    function unhook(p) {
+      s.rope = null
+      s.item = firstAttack(p)
+      p.last = p.lastPower[s.item] || 0
+      event('unhook', p.x, bodyY(p), 0, s.turn)
+    }
+    function reel(p) {
+      const r = s.rope
+      // Pull toward the lip, braking before contact. The ordinary movement
+      // sweep handles walls, ceilings, pickups, gravity and landing damage.
+      const dx = r.x - p.x, dy = r.y - 52 - p.y
+      const distance = Math.hypot(dx, dy)
+      if (++r.ticks > 240 || !solid(r.x, r.y)) return unhook(p)
+      if (distance < 28) {
+        // Aim the last short arc just over the hook. A fixed horizontal
+        // kick easily sends a player straight off a narrow landing shelf.
+        p.vy = -60
+        const flight = (Math.sqrt(p.vy ** 2 + 2 * g * (r.y - p.y)) - p.vy) / g
+        const carry = 3 * Math.sign(dx)
+        const target = solid(r.x + carry, r.y + 2) ? r.x + carry : Math.floor(r.x) + .5
+        p.stride = (target - p.x) / flight
+        return unhook(p)
+      }
+      const pull = Math.min(7, 520 / distance)
+      p.stride += clamp(dx * pull - p.stride, -26, 26)
+      p.vy += clamp(dy * pull - p.vy, -25, 16) - g * dt
     }
     function prepare(p, key) {
       if (s.power || !jumpsLeft(s.stamina)) return
@@ -598,6 +661,10 @@ const Tide = (() => {
       // Move while the shot is in flight. Never permit a second action.
       if (s.phase !== 'aim' && !(canRetreat() && ['move', 'jump', 'flip'].includes(type))) return
       const p = active()
+      if (s.rope && type !== 'pass') {
+        if (type === 'jump' || type === 'flip' || type === 'cancel') unhook(p)
+        return
+      }
       if (type === 'move') {
         const previous = s.move
         s.move = s.power || !s.stamina ? 0 : a
@@ -639,7 +706,7 @@ const Tide = (() => {
         s.item = a
         p.last = p.lastPower[a] || 0
       }
-      if (type === 'charge' && p.ground && !p.prep && !s.power && s.item < 2) {
+      if (type === 'charge' && p.ground && !p.prep && !s.power && charges(s.item)) {
         clearSteps(p)
         s.move = s.tilt = 0
         s.started = true
@@ -653,12 +720,14 @@ const Tide = (() => {
         s.result = 'PASS'
         settle(0.3)
       }
-      if (type === 'place' && p.ground && !p.prep && s.item >= 2 && s.item !== SHOTGUN) {
+      if (type === 'place' && p.ground && !p.prep && [2, 3, DYNAMITE, AIRSTRIKE, ROPE].includes(s.item)) {
         const spot = placement(a, b, s.item)
         if (!spot) return
         if (p.ammo[s.item] > 0) p.ammo[s.item]--
         s.started = true
-        if (s.item === DYNAMITE || s.item === AIRSTRIKE) {
+        if (s.item === ROPE) {
+          hook(p, spot)
+        } else if (s.item === DYNAMITE || s.item === AIRSTRIKE) {
           const planted = s.item === DYNAMITE
           if (planted) {
             p.dir = spot.dir
@@ -687,12 +756,13 @@ const Tide = (() => {
     }
     function launch(p, item, power, angle = p.angle, dir = p.dir) {
       const rad = (angle * Math.PI) / 180
-      const speed = weapons[item].speed * power
+      const speed = weapons[item].speed * (item === SNIPER ? 1 : power)
       return {
         x: p.x,
         y: p.y - 20,
         vx: dir * speed * Math.cos(rad),
         vy: -speed * Math.sin(rad),
+        ...(item === SNIPER ? {power, fromX:p.x, fromY:p.y-20} : {}),
         rotation: 0,
         spin: dir * (5 + power * 10),
         age: 0,
@@ -723,7 +793,17 @@ const Tide = (() => {
       s.shots.push(launch(p, s.item, s.power))
       if (p.ammo[s.item] > 0) p.ammo[s.item]--
       p.last = p.lastPower[s.item] = s.power
-      beginFlight(p, p.bot ? 0 : 2)
+      if (s.item === SNIPER) {
+        const shot = s.shots[0], rifle = weapons[SNIPER]
+        const impulse = rifle.recoil * shot.power / rifle.speed
+        beginFlight(p, 0)
+        beginKnockback(p)
+        p.vx = -shot.vx * impulse
+        p.vy = -shot.vy * impulse
+        // Standing on solid ground absorbs downward recoil.
+        p.ground = p.vy >= 0
+        if (p.ground) p.vy = 0
+      } else beginFlight(p, p.bot ? 0 : 2)
     }
     function opening() {
       return s.players.length >= 3 && s.circuit === 1
@@ -741,6 +821,28 @@ const Tide = (() => {
       p.stride = p.flip = 0
       p.takeoff = null
       p.jumpKind = ''
+    }
+    // A rifle round stops at its first contact. There is no blast radius,
+    // so an opponent behind a thin wall is safe until a later shot.
+    function rifleHit(b) {
+      const target = players[b.target]
+      event('chip', b.x, b.y, weapons[SNIPER].radius, s.turn, {fromX:b.fromX, fromY:b.fromY})
+      if (!target) {
+        const radius = weapons[SNIPER].radius
+        change(b.x, b.y, radius, radius)
+        s.result = 'CRATER'
+        return
+      }
+      const damage = Math.min(target.hp, rifleDamage(b.power))
+      target.hp -= damage
+      if (!allied(target, active())) {
+        active().damage += damage
+        s.turnDamage += damage
+      }
+      if (!target.hp) s.lost.push(target.name)
+      else pushBody(target,b.vx / weapons[SNIPER].speed * 42 * b.power,-76 * b.power)
+      event('hurt', target.x, target.y - 58, damage, b.target)
+      s.result = 'HIT'
     }
     function blast(b) {
       const { x, y, item } = b,
@@ -783,6 +885,15 @@ const Tide = (() => {
       b.x += b.vx * dt
       b.y += b.vy * dt
     }
+    // The circular hit area can extend through a thin wall. A rifle hit
+    // must have a clear path from contact to the player's centre.
+    function exposed(x, y, p) {
+      const dx = p.x - x, dy = p.y - 18 - y
+      const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)))
+      for (let i = 1; i <= steps; i++)
+        if (solid(x + dx*i/steps, y + dy*i/steps)) return false
+      return true
+    }
     // Advance the preview and the live throw over the same terrain pixels.
     function trace(b) {
       const x = b.x,
@@ -806,7 +917,8 @@ const Tide = (() => {
             if (
               p.hp &&
               (p !== active() || b.age > 0.27) &&
-              (p.x - tx) ** 2 + (p.y - 18 - ty) ** 2 < 21 ** 2
+              (p.x - tx) ** 2 + (p.y - 18 - ty) ** 2 < 21 ** 2 &&
+              (b.item !== SNIPER || exposed(tx, ty, p))
             ) {
               target = p
               break
@@ -893,7 +1005,8 @@ const Tide = (() => {
       if (b.rest) b.age += dt
       else contact = trace(b)
       if (contact === 'out') return 'out'
-      if (b.item === SHOTGUN && b.y < 0) return 'out'
+      if ((b.item === SHOTGUN || b.item === SNIPER) && b.y < 0) return 'out'
+      if (b.item === SNIPER && contact) b.target = players.indexOf(contact)
       const fuse = weapons[b.item].fuse
       // Time waiting for the plane to cross a wide map isn't time in flight.
       if (!fuse) return contact || b.age - (b.release || 0) >= 5 ? 'impact' : null
@@ -906,7 +1019,8 @@ const Tide = (() => {
       if (result === 'out') {
         if (b.y >= s.tide) event('splash', b.x, s.tide)
         s.result = b.y >= s.tide ? 'SPLASH' : 'WIDE'
-      } else if (result === 'impact') blast(b)
+      } else if (result === 'impact' && b.item === SNIPER) rifleHit(b)
+      else if (result === 'impact') blast(b)
       else s.shots.push(b)
     }
     function drown(p) {
@@ -935,7 +1049,8 @@ const Tide = (() => {
       return clamp(vx, -limit, limit)
     }
     function slideSpeed(p, vx) {
-      p.vx = Math.abs(vx) < impact.stop ? 0 : limitImpact(vx)
+      const recoil = p === active() && s.item === SNIPER && s.phase !== 'aim'
+      p.vx = Math.abs(vx) < impact.stop ? 0 : recoil ? clamp(vx,-weapons[SNIPER].recoil,weapons[SNIPER].recoil) : limitImpact(vx)
       p.knocked = p.vx !== 0
     }
     function pushBody(p, dx, dy) {
@@ -1001,7 +1116,8 @@ const Tide = (() => {
     function slide(p) {
       const slope = floorSlope(p)
       const speed = p.vx + g * dt * slope / (1 + slope * slope)
-      slideSpeed(p, Math.sign(speed) * Math.max(0, Math.abs(speed) - impact.friction * g * dt))
+      const drag = p === active() && s.item === SNIPER ? 1.55 : impact.friction
+      slideSpeed(p, Math.sign(speed) * Math.max(0, Math.abs(speed) - drag * g * dt))
     }
     function landImpact(p) {
       const slope = floorSlope(p), scale = 1 + slope * slope
@@ -1025,7 +1141,7 @@ const Tide = (() => {
       slideSpeed(p, along)
     }
     function hitsCeiling(p, dest) {
-      if (!p.knocked) return solid(p.x, dest - 32)
+      if (!p.knocked && p.jumpKind !== 'rope') return solid(p.x, dest - 32)
       for (let y = Math.floor(p.y) - 32; y >= Math.floor(dest) - 32; y--) {
         if (solid(p.x, y)) return true
       }
@@ -1034,6 +1150,7 @@ const Tide = (() => {
     const settled = p => !p.hp || (p.ground && !p.knocked)
     function move(p) {
       if (!p.hp) return
+      if (s.rope && p === active()) reel(p)
       const control = (s.phase === 'aim' || canRetreat()) && p === active()
       if (p.queue) {
         if (p.ground && control) {
@@ -1061,8 +1178,8 @@ const Tide = (() => {
       if (p.ground) p.stride = moving * speed
       const before = p.x
       const dx = (p.stride + p.vx) * dt
-      // Sweep fast knockback through thin walls one terrain pixel at a time.
-      const steps = p.knocked ? Math.ceil(Math.abs(dx)) : 1
+      // Sweep knockback and rope travel through thin walls one pixel at a time.
+      const steps = p.knocked || p.jumpKind === 'rope' ? Math.ceil(Math.abs(dx)) : 1
       for (let i = 0; dx && i < steps; i++) {
         const next = clamp(p.x + dx / steps, 2, W - 2)
         // Solidity uses whole pixels. Include the last fraction of upward travel
@@ -1154,6 +1271,7 @@ const Tide = (() => {
         p.ground = false
         p.walking = false
       }
+      if (s.rope && p === active() && p.ground) unhook(p)
       if (p.hp && p.y > s.tide + 5) {
         drown(p)
         s.result = 'SPLASH'
@@ -1256,7 +1374,7 @@ const Tide = (() => {
       }
     }
     function needsApproach(p) {
-      return p.ammo[DYNAMITE] && !p.ammo[0] && !p.ammo[1] && !p.ammo[SHOTGUN] && !p.ammo[AIRSTRIKE]
+      return p.ammo[DYNAMITE] && !p.ammo[0] && !p.ammo[1] && !p.ammo[SHOTGUN] && !p.ammo[AIRSTRIKE] && !p.ammo[SNIPER]
     }
     function walkGoal(p) {
       let best = -Infinity,
@@ -1345,6 +1463,12 @@ const Tide = (() => {
           choices.push({ item: SHOTGUN, angle, dir, power: 1 })
         }
         if (s.secondShell) continue
+        if (p.ammo[SNIPER]) {
+          const angle = Math.atan2(-dy - 2, Math.abs(dx)) * 180 / Math.PI
+          // Avoid full recoil with open water behind the shooter.
+          const room = [30,60,90,120].every(d=>supported(p.x - d * dir, p.y, 44))
+          choices.push({item:SNIPER, angle, dir, power:room ? .88 : .45})
+        }
         if (p.ammo[DYNAMITE] && distance < 98 && retreatPath(p, -dir)) {
           const spot = placement(q.x, q.y, DYNAMITE)
           if (spot) choices.push({ item: DYNAMITE, ...spot })
@@ -1406,6 +1530,13 @@ const Tide = (() => {
       let result
       do { result = advanceShot(b, true) } while (!result && !b.rest)
       if (result === 'out') return { risk: 0, score: -Infinity }
+      if (item === SNIPER) {
+        const target = players[b.target]
+        if (!target) return {risk:0, score:-12}
+        if (allied(p,target)) return {risk:1, score:0}
+        const penalty = opening() && target.hp < 100 ? 90 : 12
+        return {risk:0, score:Math.min(target.hp,rifleDamage(power))-penalty}
+      }
       let risk = 0, benefit = 0, nearest = Infinity
       for (const q of players) {
         if (!q.hp) continue
@@ -1424,7 +1555,7 @@ const Tide = (() => {
       return { risk, score: benefit - cost - risk * 3 - Math.min(nearest, 300) * 0.05 }
     }
     function onChargeTick(choice) {
-      if (choice.item >= SHOTGUN) return choice
+      if (!charges(choice.item)) return choice
       // Evaluate a power the bot can actually release on the rising sweep.
       const power = botPowers.find(value => value >= choice.power) ?? 1
       return { ...choice, power }
@@ -1444,7 +1575,7 @@ const Tide = (() => {
         command('pass')
         return
       }
-      if (choice.item >= SHOTGUN) {
+      if (!charges(choice.item)) {
         plan.throw = choice
         plan.release = s.age + 0.55
         command('select', choice.item)
@@ -1456,7 +1587,8 @@ const Tide = (() => {
       }
       let attempt = onChargeTick({
         ...choice,
-        angle: clamp(choice.angle + Math.round((botRandom() - 0.5) * 7), -70, 87),
+        angle: choice.item === SNIPER ? clamp(choice.angle + (botRandom()-.5)*2,-90,90) :
+          clamp(choice.angle + Math.round((botRandom() - 0.5) * 7), -70, 87),
         power: clamp(choice.power + (botRandom() - 0.5) * 0.15, 0.17, 1),
       })
       if (evaluate(p, attempt).risk > 0) attempt = choice
@@ -1583,7 +1715,7 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE,
+  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, ROPE, SNIPER, charges, rifleDamage,
     defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide
