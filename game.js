@@ -443,13 +443,14 @@ function finish() {
         : ' eliminated.') +
       '</p>'
     : ''
+  const winningTeam = s.players.find(p => p.hp)?.team
   const rows = s.players
     .map(
       (p, i) =>
         '<tr style="color:' +
-        (p.team == null ? colors[i] : night.teams.colors[p.team]) +
+        (p.team == null ? colors[i] : night.teams.kits[p.team].ink) +
         '"><td>' +
-        (p.team == null ? '' : 'Team ' + 'ABCDE'[p.team] + ' · ') + p.name +
+        (p.team == null ? '' : night.teams.label(p.team) + ' · ') + p.name +
         '</td><td>' +
         p.throws +
         '</td><td>' +
@@ -460,7 +461,8 @@ function finish() {
     )
     .join('')
   dialog(
-    s.over,
+    winningTeam == null ? s.over : '<span style="color:' + night.teams.kits[winningTeam].ink + '">' +
+      night.teams.label(winningTeam) + ' wins!</span>',
     '<p>' +
       maps[s.map] +
       ' · ' +
@@ -555,7 +557,8 @@ function leave() {
 function roomMenu() {
   if (!ready) return night.lobby.room()
   const list = roster
-    .map((p, i) => '<p>' + (roomOpts.teams ? 'Team ' + 'ABCDE'[roomOpts.teams[i]] + ' · ' : '') +
+    .map((p, i) => '<p>' + (roomOpts.teams ? '<span style="color:' +
+      night.teams.kits[roomOpts.teams[i]].ink + '">' + night.teams.label(roomOpts.teams[i]) + '</span> · ' : '') +
       p.name + (i === seat ? ' (you)' : '') + (p.online ? '' : ' • away') + '</p>')
     .join('')
   dialog(

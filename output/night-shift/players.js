@@ -310,7 +310,7 @@
     }
     c.restore()
   }
-  function head(i,[v,m,l,d],sway,lift,flutter){
+  function head(i,[v,m,l,d],sway,lift,flutter,uniform){
     // Bend the antennae from their roots, independently of the headgear.
     for(const side of [-1,1]){
       const x=side<0?-9.66:4.15,y=side<0?-13.65:-14.14
@@ -330,12 +330,12 @@
     flat('M-6.4 -2Q-4 -9 3.1 -7.7L6.56 -4Z',l)
     if(i===0){
       c.save();c.translate(-9,-7);c.rotate(flutter);c.translate(9,7)
-      shape('M-8 -6.66Q-12.82 -6.16 -14.81 -7.48Q-16.7 -9.15 -18.3 -8.33Q-16.12 -11.7 -12.59 -10.16L-8 -9Z',hot,K,.94)
-      shape('M-9 -6.68Q-11.86 -8.5 -14 -5.23L-16.42 -4.44Q-13.37 -3.03 -9.17 -5.12Z','#d9243f',K,.85)
+      shape('M-8 -6.66Q-12.82 -6.16 -14.81 -7.48Q-16.7 -9.15 -18.3 -8.33Q-16.12 -11.7 -12.59 -10.16L-8 -9Z',uniform?m:hot,K,.94)
+      shape('M-9 -6.68Q-11.86 -8.5 -14 -5.23L-16.42 -4.44Q-13.37 -3.03 -9.17 -5.12Z',uniform?d:'#d9243f',K,.85)
       c.restore()
-      shape('M-10 -7.79C-8.1 -10.52 1 -10.45 6.52 -8.45L8.96 -5.2Q.28 -8.03 -9.91 -4.42Z',hot,K,.93)
-      line('M-7.67 -8Q-3.35 -9.56 3.9 -8.41',.85,'#ff8963')
-      dot(-9.33,-6.2,1.99,1.9,hot,K,.83);dot(-9.93,-6.83,.59,.6,gold)
+      shape('M-10 -7.79C-8.1 -10.52 1 -10.45 6.52 -8.45L8.96 -5.2Q.28 -8.03 -9.91 -4.42Z',uniform?m:hot,K,.93)
+      line('M-7.67 -8Q-3.35 -9.56 3.9 -8.41',.85,uniform?l:'#ff8963')
+      dot(-9.33,-6.2,1.99,1.9,uniform?m:hot,K,.83);dot(-9.93,-6.83,.59,.6,gold)
     }else if(i===4){
       shape('M-7 -5C-16 -15 -5.1 -15.6 -4 -10C-6.71 -17.4 .28 -17.07 1.61 -11C2.45 -16.34 8.61 -13.82 6.1 -7.22L2.66 -6.28Z',m)
       flat('M-7 -6.38Q-13.63 -14.51 -6.49 -11.48Q-5.12 -10.26 -4.08 -6.85Z',v)
@@ -343,13 +343,13 @@
       flat('M2.67 -7.6Q1.69 -14.26 5.64 -11.87Q6.72 -9.31 4.96 -7Z',v)
       line('M-2.8 -12.36Q-2.74 -13.19 -1.86 -12.7M-8.6 -10.38L-8.25 -10.7M3.51 -10.87L4.14 -11.28',.94,l)
     }else if(i===1){
-      dot(-1,-9.52,7.55,4.72,'#297bdb',K)
+      dot(-1,-9.52,7.55,4.72,uniform?m:'#297bdb',K)
       dot(-1,-14.4,2.33,2.33,F,K)
-      dot(-.78,-7.6,8.13,1.86,'#72deff',K)
+      dot(-.78,-7.6,8.13,1.86,uniform?l:'#72deff',K)
     }else if(i===2){
       for(const d of [-1,1])dot(-4+d*2.66,-10.69,2.62,4.56,l,K,1,.65*d)
     }else if(i===3){
-      for(const d of [-1,1])dot(-3+d*3.44,-9.82,3.73,3.17,hot,K)
+      for(const d of [-1,1])dot(-3+d*3.44,-9.82,3.73,3.17,uniform?m:hot,K)
       dot(-3,-9,1.91,1.91,gold,K)
     }else{
       line('M-9 -5.3Q-3 -9 7 -6',4,K);line('M-9 -5.3Q-3 -9 7 -6',2.45,F)
@@ -523,20 +523,38 @@
     c.scale(1-amount,1+.59*amount)
     c.rotate(-angle)
   }
-  // Use the cast's real headgear, poses and ink outlines in the lobby.
-  night.portraits=palettes.map((palette,i)=>{
+  const teamPalette=team=>palettes[night.teams.kits[team].swatch]
+  const paletteFor=(i,team)=>team==null?palettes[i]:teamPalette(team)
+  // Draw behind the whole cast so a jump over another player never paints
+  // a badge on their face. Keep a minimum size in the full-map view.
+  night.teamMarks=(players,scale)=>{
+    const size=night.teams.markSize(scale)
+    for(const p of players){
+      if(!p.hp||p.team==null)continue
+      night.teams.mark(ctx,p.team,p.x/2,p.y/2+8*size,size,teamPalette(p.team)[0])
+    }
+  }
+  // Reuse the character's actual headgear and shading in both lobby lists.
+  const portraits=new Map()
+  night.portrait=(i,team)=>{
+    const key=(team??-1)*palettes.length+i
+    if(portraits.has(key))return portraits.get(key)
+    const palette=paletteFor(i,team)
     c=night.make(144,120)
     c.lineCap=c.lineJoin='round'
     c.translate(i===0?84:75,81);c.scale(4,4)
-    head(i,palette,.05*sin(i),0,.05)
+    head(i,palette,.05*sin(i),0,.05,team!=null)
     expression(false,false,false,0,.6,-.1,palette[2],false,0)
-    return c.canvas.toDataURL()
-  })
+    const src=c.canvas.toDataURL()
+    c=ctx
+    portraits.set(key,src)
+    return src
+  }
   c=ctx
   night.actor=function(p,i,t,state){
     const {active,walking,running,alarm,hurt,pose,recoil,land,reduced,look,phase,charge,item}=state
     const contact=pose?.contact,crush=pose?.squash||0
-    const colors=palettes[i]
+    const colors=paletteFor(i,p.team)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
     const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
@@ -595,7 +613,7 @@
     }
 
     const sway=.082*sin(t*5+i)-charge*.27-lean*.13-(rolling?pose.spin*dir*.032:0)
-    head(i,colors,sway,landed*6+crush*12,.12*sin(t*7)+lean*.09+charge*.16+.5*landed+crush)
+    head(i,colors,sway,landed*6+crush*12,.12*sin(t*7)+lean*.09+charge*.16+.5*landed+crush,p.team!=null)
     const blink=(pose&&landed>.52)||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
     expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2],wince,startle)
 

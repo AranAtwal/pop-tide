@@ -17,18 +17,19 @@
 .night .lobby #shuffle-teams{color:#ffe184}
 .lobby .team-game .player-slot{padding-right:6px;gap:8px}
 .night .lobby .team-badge{
-  margin-left:auto;flex:none;width:53px;padding:4px 6px;text-align:center;
-  font:19px/1.2 Pop;color:var(--team);background:#1d1a34;border:1px solid var(--team);border-radius:6px
+  margin-left:auto;flex:none;width:53px;padding:4px 1px;text-align:center;
+  font:19px/1.2 "Segoe UI Symbol",sans-serif;color:var(--team);background:#1d1a34;border:1px solid var(--team);border-radius:6px
 }
-.night .lobby .team-badge option{color:var(--paper)}
+.night .lobby .team-badge option{background:#1d1a34}
 .night .lobby .team-game .crown{margin-left:0}
 .lobby .team-game .player-name{font-size:16px;min-width:0}
 .lobby #rotation{border-top:1px solid #494468;padding-top:9px}
 .lobby .turn-heading{color:#c3bedc;font-size:14px}
 .lobby #turn-title{color:var(--paper)}
-.lobby #team-sizes{font:bold 14px Consolas,monospace;white-space:pre;color:#d0cbe9}
+.lobby #team-sizes{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 12px;font:bold 14px "Segoe UI Symbol",sans-serif}
+.lobby #team-sizes span{white-space:nowrap}
 .lobby #turn-list{min-height:37px;justify-content:space-around;margin-top:4px;font-size:14px;color:var(--honey)}
-.lobby #turn-list span{font:17px Pop;gap:4px;position:relative;flex:1;justify-content:center}
+.lobby #turn-list span{font:17px "Segoe UI Symbol",sans-serif;gap:4px;position:relative;flex:1;justify-content:center}
 .lobby #turn-list img{width:clamp(30px,3.3vw,40px)}
 .lobby #turn-list span+span:before{
   content:'';position:absolute;left:-6px;width:6px;height:6px;

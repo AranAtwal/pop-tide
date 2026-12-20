@@ -21,7 +21,7 @@ night.lobby = (() => {
     trophy: '<path d="M6 3h12v5c0 5-3 8-6 8s-6-3-6-8ZM6 5H2c0 5 2 7 5 7m11-7h4c0 5-2 7-5 7m-5 4v5m-5 0h10"/>',
   }
   const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">' + art[name] + '</svg>'
-  const face = i => '<img class="portrait" alt="" draggable="false" src="' + night.portraits[i] + '">'
+  const face = i => '<img class="portrait" alt="" draggable="false" src="' + night.portrait(i) + '">'
   const volume = '<div class="volume-row"></div>'
   const islandChoices = maps.map((m, i) => [i, m])
   let cacheSeed, scenes = [], currentMap

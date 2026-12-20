@@ -4,6 +4,7 @@
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
   const {SHOTGUN,DYNAMITE,AIRSTRIKE,raid}=Tide
   const {backdrop}=night
+  const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
   const solo=Tide.openingMatch
   // Sample shots use the live simulation and mouse charge curve on the opening island.
@@ -273,7 +274,7 @@
       const old=!e.fall&&hits.find(a=>a.id===player&&!a.fall&&a.age<.4)
       if(old)old.hp+=v
       else hits.push({id:player,age:0,hp:v,fall:e.fall,turn:st.n})
-      if(!st.players[player].hp)burst(x,y+15,16,[shades[player][0],F],116,110,360)
+      if(!st.players[player].hp)burst(x,y+15,16,[playerInk(st.players[player],player),F],116,110,360)
     }
     if(k==='splash'){
       burst(x,y,30,['#59e6ff','#ddeeff','#fff','#3492da'],103,80,414)
@@ -455,6 +456,10 @@
     const busy=st.players.filter(p=>p.hp).map(p=>[
       left+p.x*.5*scale,top+(p.y*.5-11)*scale,28*scale,27*scale
     ])
+    // A neighbour's name can otherwise cover a mark during a jump.
+    const radius=8*night.teams.markSize(scale)*scale
+    for(const p of st.players)if(p.hp&&p.team!=null)
+      busy.push([left+p.x*.5*scale,top+p.y*.5*scale+radius,2*radius,2*radius])
     if(sight)busy.push(sight)
     for(const {x,y,size} of boxes)busy.push([x,y-13*size,29*size,25*size])
     // Reserve space for both the damage number and its cause. At full-map
@@ -476,7 +481,7 @@
       if(!p.hp)continue
       const active=i===st.turn&&st.phase==='aim'
       const escaping=i===st.turn&&st.retreat>0&&!p.bot
-      const label=(p.team==null?'':'ABCDE'[p.team]+' / ')+p.name+' '+p.hp
+      const label=p.name+' '+p.hp
       const width=night.measure(label)
       const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(st.item<2||st.item===SHOTGUN)
         ? -(width/2+13)*p.dir:0
@@ -492,7 +497,7 @@
         y=R(q[1]-q[3]/2-8)
       }
       busy.push([x,y,width,active||escaping?24:13])
-      print(label,x,y,p.team==null?shades[i][0]:night.teams.colors[p.team])
+      print(label,x,y,playerInk(p,i))
       if(active||escaping){
         const clear=escaping&&outsideCharge(st)
         // The label shifts sideways for steep shots. Keep its arrow centred
@@ -692,7 +697,8 @@
     st.players.forEach((p,i)=>{
       if(!p.hp)return
       const a=x+p.x*k,b=y+p.y*k-1
-      disc(a,b,3,3,K);disc(a,b,2,2,p.team==null?shades[i][0]:night.teams.colors[p.team])
+      if(p.team==null){disc(a,b,3,3,K);disc(a,b,2,2,shades[i][0])}
+      else night.teams.mark(g,p.team,a,b,.47)
       if(i===st.turn)rect(a-2,b-6,5,2,Y)
     })
     print(R(zoom*100)+'%',x,y+h+9,'#9df9ff',1,0,0)
@@ -722,7 +728,7 @@
   function ui(st,t){
     mapGuide(st)
     const p=st.players[st.turn],aiming=st.phase==='aim'
-    const color=p.team==null?shades[st.turn][0]:night.teams.colors[p.team]
+    const color=playerInk(p,st.turn)
     main.classList.toggle('fired',!aiming||p.bot)
     const meter=aiming?st.power:p.last
     const power=Math.round(100*(meter||0))+'%'
@@ -734,11 +740,16 @@
     else print(Math.max(0,Math.ceil(st.clock)),30,407,st.clock<6?'#ff584a':Y,2)
     if(p.team!=null){
       plate(10,370,173,17)
-      print('TEAM '+'ABCDE'[p.team],16,378,color,1,1,0)
+      night.teams.mark(g,p.team,21,378,.78)
+      print(night.teams.kits[p.team].name.toUpperCase(),31,378,color,1,1,0)
       print('ROUND '+st.circuit,175,378,F,1,0,1)
       if(online && st.players[seat]?.team!=null){
         const yours=st.players[seat].team
-        print(seat===st.turn&&aiming?'YOUR TURN':'YOU  /  '+'ABCDE'[yours],92,378,night.teams.colors[yours],1,1)
+        if(seat===st.turn&&aiming)print('YOUR TURN',99,378,color,1,1)
+        else{
+          print('YOU',96,378,night.teams.kits[yours].ink,1,1)
+          night.teams.mark(g,yours,115,378,.78)
+        }
       }else if(p.bot)print('CPU',92,378,F)
     }
     print(p.name+(p.bot&&p.team==null?' / CPU':''),56,401,color,1,1,0)
@@ -789,7 +800,7 @@
       const next=game.nextSeat()
       const stopped=hits.find(q=>q.turn===st.n&&q.id===st.turn&&q.fall==='retreat')
       let msg=st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
-      if(st.phase==='settle'&&next!==-1)msg='NEXT  '+(p.team==null?'':'ABCDE'[st.players[next].team]+' / ')+st.players[next].name
+      if(st.phase==='settle'&&next!==-1)msg='NEXT  '+(p.team==null?'':night.teams.kits[st.players[next].team].name+' / ')+st.players[next].name
       if(st.result==='FALL')msg='FALL  /  TURN ENDED    '+msg
       if(stopped)msg='FALL  /  RETREAT ENDED'
       if(st.lost.length)msg=st.lost.join(' + ')+' out!'
@@ -902,6 +913,7 @@
     ctx.save()
     ctx.translate(2*left,2*top);ctx.scale(2*scale,2*scale)
     ctx.lineCap=ctx.lineJoin='round'
+    night.teamMarks(st.players,scale)
     players(st,t,d)
     ctx.restore()
     const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview)

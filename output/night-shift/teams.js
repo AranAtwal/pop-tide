@@ -1,8 +1,30 @@
 // Keep the same roster and island controls visible while teams are edited.
 // A room always renders the server's assignment, including during a vote.
 night.teams = (() => {
-  const palette = ['#ff8d80','#79deff','#80efad','#ffdc69','#d3abff']
-  const letters = 'ABCDE'
+  // The swatch selects a shaded body palette from the original cast.
+  // Brighter ink keeps names legible against the dark UI.
+  const kits = [
+    {name:'Coral', symbol:'◆', ink:'#ff8d80', swatch:0, path:new Path2D('M0 -7L7 0L0 7L-7 0Z')},
+    {name:'Sky',   symbol:'●', ink:'#79deff', swatch:5, path:new Path2D('M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0Z')},
+    {name:'Mint',  symbol:'▲', ink:'#80efad', swatch:2, path:new Path2D('M0 -7L7 5H-7Z')},
+    {name:'Sun',   symbol:'■', ink:'#ffdc69', swatch:1, path:new Path2D('M-5.5 -5.5H5.5V5.5H-5.5Z')},
+    {name:'Lilac', symbol:'✚', ink:'#d3abff', swatch:4, path:new Path2D('M-6 -2H-2V-6H2V-2H6V2H2V6H-2V2H-6Z')}
+  ]
+  const label = team => kits[team].symbol+' '+kits[team].name
+  // World-space units, clamped so the marks remain distinct at full map.
+  const markSize = scale => Math.max(.86,.81/scale)
+  function mark(c,team,x,y,scale,fill=kits[team].ink) {
+    c.save()
+    c.translate(x,y)
+    c.scale(scale,scale)
+    c.lineJoin='round'
+    c.lineWidth=2
+    c.strokeStyle='#19132e'
+    c.fillStyle=fill
+    c.fill(kits[team].path)
+    c.stroke(kits[team].path)
+    c.restore()
+  }
   const orders = [['teams','Alternate teams'],['players','Individual turns']]
 
   function mount(edit, creating) {
@@ -13,7 +35,7 @@ night.teams = (() => {
     bar.append(heading)
     bar.insertAdjacentHTML('beforeend','<select id="team-count" aria-label="Match format">' +
       '<option value="0">Free-for-all</option>' +
-      palette.slice(1).map((_,i)=>'<option value="'+(i+2)+'">'+(i+2)+' teams</option>').join('') + '</select>')
+      kits.slice(1).map((_,i)=>'<option value="'+(i+2)+'">'+(i+2)+' teams</option>').join('') + '</select>')
     $('team-count').disabled = !edit
     const list = $('names') || $('roster') || panel.querySelector('.host-setup')
     list.insertAdjacentHTML('beforebegin','<div id="team-controls" hidden>' +
@@ -44,13 +66,18 @@ night.teams = (() => {
     if ($('play')) $('play').disabled = missing !== -1
     if ($('begin') && missing !== -1) {
       $('begin').disabled = true
-      $('begin').lastChild.textContent = 'Fill Team '+letters[missing]
+      $('begin').lastChild.textContent = 'Fill '+label(missing)
     }
     if ($('shuffle-teams')) $('shuffle-teams').disabled = names.length < 2
 
     const rows = panel.querySelectorAll('.player-slot:not(.open-seat)')
     rows.forEach((row,i) => {
-      row.style.setProperty('--team', playing ? palette[teams[i]] : colors[i])
+      const team = playing ? teams[i] : null
+      const kit = kits[team]
+      row.style.setProperty('--team', kit ? kit.ink : colors[i])
+      const portrait = row.querySelector('.portrait')
+      const src = night.portrait(i,team)
+      if (portrait.src !== src) portrait.src = src
       let badge = row.querySelector('.team-badge')
       if (!playing) { badge?.remove(); return }
       const canPick = !inRoom || host || seat === i
@@ -60,34 +87,50 @@ night.teams = (() => {
         row.append(badge)
       }
       const name = names[i] || Tide.names[i]
+      badge.title = label(team)
       if (canPick) {
         if (badge.options.length !== teamCount)
-          badge.replaceChildren(...sizes.map((_,t)=>new Option(letters[t],t)))
+          badge.replaceChildren(...sizes.map((_,t)=>{
+            const option = new Option(kits[t].symbol,t)
+            option.title = kits[t].name
+            option.setAttribute('aria-label',kits[t].name)
+            option.style.color = kits[t].ink
+            return option
+          }))
         badge.setAttribute('aria-label',inRoom && seat===i ? 'Your team' : 'Team for '+name+' (player '+(i+1)+')')
         badge.value = teams[i]
         badge.onchange = () => assign(i, +badge.value)
       } else {
-        badge.textContent = letters[teams[i]]
-        badge.setAttribute('aria-label','Team '+letters[teams[i]])
+        badge.textContent = kit.symbol
+        badge.setAttribute('role','img')
+        badge.setAttribute('aria-label','Team '+kit.name)
       }
     })
     if (!playing) return
-    $('team-sizes').textContent = sizes.map((n,i)=>letters[i]+' '+n).join('  ·  ')
+    $('team-sizes').replaceChildren(...sizes.map((n,i)=>{
+      const size = document.createElement('span')
+      size.style.color = kits[i].ink
+      size.textContent = kits[i].symbol+' '+n
+      size.title = kits[i].name
+      size.setAttribute('role','img')
+      size.setAttribute('aria-label',kits[i].name+' '+n)
+      return size
+    }))
     const list = $('turn-list')
     $('turn-title').textContent = missing === -1 ? 'First 6 turns' : 'Team setup'
     if (missing !== -1) {
-      list.textContent = 'Team '+letters[missing]+' needs a player before the match can start.'
+      list.textContent = label(missing)+' needs a player before the match can start.'
       return
     }
     const preview = Tide.turnPreview(teams,turnOrder,6)
     const slots = preview.map(i=>{
       const el = document.createElement('span')
-      el.style.color = palette[teams[i]]
+      el.style.color = kits[teams[i]].ink
       const img = document.createElement('img')
-      img.src = night.portraits[i]
+      img.src = night.portrait(i,teams[i])
       img.alt = names[i] || Tide.names[i]
-      el.title = img.alt + ' · Team ' + letters[teams[i]]
-      el.append(img, letters[teams[i]])
+      el.title = img.alt + ' · ' + label(teams[i])
+      el.append(img, kits[teams[i]].symbol)
       return el
     })
     list.replaceChildren(...slots)
@@ -151,5 +194,5 @@ night.teams = (() => {
     $('roster').dataset.formation = key
     draw(settings,roster.map(p=>p.name),(i,team)=>send({type:'team',memberId:roster[i].memberId,team}))
   }
-  return {setup,room,colors:palette}
+  return {setup,room,kits,label,mark,markSize}
 })()
