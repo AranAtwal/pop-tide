@@ -304,8 +304,7 @@ ws.on('connection', (client, req) => {
       r.match.command('move', 0)
       r.match.command('tilt', 0)
       r.match.s.practice = false
-      // A committed crossing continues even if the player reconnects.
-      if (!r.match.s.rope) r.match.command('cancel')
+      r.match.command('cancel')
     }
     if (r.leader === m) r.leader = r.members.find((p) => p.client)
     if (!r.members.length) rooms.delete(r.id)

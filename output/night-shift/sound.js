@@ -176,11 +176,6 @@ night.voice = (() => {
     if(!boot())return
     const {k,v,player}=e
     if(k==='fire')launch(v)
-    else if(k==='hook'){
-      clink(1240,.65)
-      hit('noise',600,3800,.4,.15,.02,.08)
-      note('triangle',170,630,.32,.055)
-    }else if(k==='unhook')clink(880,.38)
     else if(k==='pop')detonate(state.item)
     else if(k==='chip'){
       hit('noise',4900,450,.12,.23)

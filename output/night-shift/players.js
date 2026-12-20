@@ -51,15 +51,6 @@
       disc(0,0,6,8,K);disc(0,0,5,7,'#b876fa');disc(0,0,3,5,'#49358b')
       line(1,-5,-2,0,'#adffff',2);line(2,0,-1,4,'#adffff',2)
       rect(-2,0,6,2,'#adffff')
-    }else if(i===Tide.ROPE){
-      // Copper reel, bright cord and a three-prong steel hook.
-      line(-6,5,5,-6,K,4);line(-6,5,5,-6,Y,2)
-      disc(-4,4,6,6,K);disc(-4,4,5,5,'#cc5833')
-      disc(-4,4,4,4,Y);disc(-4,4,3,3,K);disc(-4,4,2,2,'#fc9252')
-      for(const [a,b,x,y] of [[3,-4,9,-10],[3,-4,0,-8],[3,-4,7,0],[0,-8,-3,-6],[7,0,9,-3]]){
-        line(a-1,b-1,x-1,y-1,K,4);line(a,b,x,y,'#90ffff',2)
-      }
-      rect(2,-5,3,3,F)
     }else if(i===Tide.SNIPER){
       // Long fluted barrel and oversized blue optic above a violet chassis.
       rect(-10,-2,22,4,K);rect(2,-1,9,1,'#caebff')
@@ -330,15 +321,6 @@
         grenade();c.restore()
       }
       grip(x,y+5,colors)
-    }else if(item===Tide.ROPE){
-      dot(13,-1,5,5,'#cc5833',K)
-      dot(13,-1,3.4,3.4,gold,K)
-      dot(13,-1,1.42,1.42,K)
-      if(aim){
-        line('M15 -5L21 -11M17 -8L14 -11L12 -9M17 -8L20 -5L22 -7',3)
-        line('M15 -5L21 -11M17 -8L14 -11L12 -9M17 -8L20 -5L22 -7',1.45,'#90ffff')
-      }
-      grip(12,5,colors)
     }else if(item===DYNAMITE){
       // Keep the placed bundle and the blast ring visible at the player's feet.
       grip(12,4,colors)
@@ -616,7 +598,7 @@
     const colors=paletteFor(i,p.team)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
-    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1||state.attached)
+    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
     const touching=land&&p.ground&&!p.prep
     const wince=contact ? contact.age<.045+.06*contact.weight : touching&&land.fall&&land.age<.17
     const startle=contact?.heavy&&!wince&&contact.age<.354 ?

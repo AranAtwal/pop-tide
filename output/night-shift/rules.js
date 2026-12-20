@@ -1,7 +1,28 @@
 // The lobby owns the applied settings. This modal owns an isolated draft.
 // Only the values travel to the server. Preset names stay in this browser.
 night.rules = (() => {
-  const key = 'pop-tide.rules.v1'
+  const key = 'pop-tide.rules.v2'
+  function readPresets() {
+    const current = localStorage.getItem(key)
+    // Keep the original presets intact for the parked playtest. In the
+    // nine-slot format the rope occupied index 7 and the rifle index 8.
+    const entries = JSON.parse(current ?? localStorage.getItem('pop-tide.rules.v1') ?? '[]')
+    if (!Array.isArray(entries)) return []
+    if (current === null) for (const entry of entries) {
+      const r = entry?.rules
+      if (!Array.isArray(r?.ammo)) continue
+      if (r.ammo.length === 7) r.ammo.push(0)
+      else if (r.ammo.length === 9 && Array.isArray(r.gold) && Array.isArray(r.bundle)) {
+        const remap = i => i === 8 ? Tide.SNIPER : i
+        r.ammo.splice(7,1)
+        r.nearby = r.nearby === 7 ? -1 : remap(r.nearby)
+        for (const pool of ['gold','bundle']) r[pool] = r[pool].filter(i=>i!==7).map(remap)
+        if (!r.health && !r.bundle.length) r.every = 0
+      }
+    }
+    return entries.filter(p => typeof p?.name === 'string' && p.name.length <= 24 &&
+      times.includes(p.time) && Tide.validRules(p.rules))
+  }
   const times = [20, 35, 60]
   const single = item => ({
     ammo: items.map((_, i) => i === item ? -1 : 0),
@@ -28,16 +49,7 @@ night.rules = (() => {
     let saved = []
     if (editing) {
       try {
-        const entries = JSON.parse(localStorage.getItem(key) || '[]')
-        // Existing seven-slot presets keep their exact loadout. New gear
-        // starts off until its owner chooses to include it.
-        for (const entry of entries) {
-          const ammo = entry?.rules?.ammo
-          if (Array.isArray(ammo) && ammo.length === 7)
-            while (ammo.length < items.length) ammo.push(0)
-        }
-        saved = entries.filter(p => typeof p?.name === 'string' && p.name.length <= 24 &&
-          times.includes(p.time) && Tide.validRules(p.rules))
+        saved = readPresets()
       } catch { /* Private browsing can block storage. Applying rules still works. */ }
     }
     const presetBar = '<div class="preset-bar"><label>Preset<select id="preset"></select></label>' +
@@ -99,14 +111,17 @@ night.rules = (() => {
         $('rules-status').textContent = summary(draft) + (ready ? ' · Clock keeps running' : ' · Host sets the rules')
         return
       }
-      const match = [...presets,...saved].find(p => same(p,draft))
+      // Removing an item can make two named loadouts identical. Keep
+      // the selected name so Delete always applies to the chosen preset.
+      const matches = [...presets,...saved].filter(p => same(p,draft))
+      const match = matches.find(p => p.name === $('preset').value) || matches[0]
       $('preset').value = match?.name || ''
       $('remove-preset').hidden = !saved.includes(match)
       const valid = Tide.validRules(r)
       $('apply-rules').disabled = $('save-as').disabled = !valid
       feedback.textContent = valid ? '' : r.every && !r.health && !r.bundle.length ?
         'Add health or an item to winged drops, or switch drops off.' :
-        'Set one attack to Unlimited. Blink, Sprout and Grappling Rope are utilities.'
+        'Set one attack to Unlimited. Blink and Sprout are utilities.'
     }
     for (const [i] of items.entries()) {
       const select = $('ammo-'+i)

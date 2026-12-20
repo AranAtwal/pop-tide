@@ -52,29 +52,7 @@ async function main() {
     const layout = p=>p.evaluate(()=>[game.heights, s.players.map(q=>[q.x,q.y]), s.seed])
     assert.deepEqual(await layout(a),await layout(b))
     console.log('Default, all new previews, vote and shared opening terrain passed')
-    const from = await a.evaluate(()=>who().x)
     await a.keyboard.press('8')
-    await both(p=>p.waitForFunction(()=>s.item===Tide.ROPE))
-    await a.mouse.click(1240,400)
-    const ledge = await a.evaluate(()=>{
-      // Find a landing on the opposite half of this room's random ridge.
-      for (let d = 1080; d >= 800; d -= 10) {
-        const x = Math.round((who().x+d)*.4)
-        const y = Math.ceil(game.heights[Math.floor(x/.4)]*.4)
-        const anchor = game.placement(x/.4, y/.4, Tide.ROPE)
-        if (anchor?.lift) return { x, y, anchor }
-      }
-    })
-    assert.ok(ledge)
-    await a.mouse.click(ledge.x,ledge.y)
-    await b.waitForFunction(()=>!!s.rope?.lift)
-    assert.deepEqual(await b.evaluate(()=>{const {ticks,...route}=s.rope;return route}),ledge.anchor)
-    await a.reload()
-    await both(p=>p.waitForFunction(()=>ready && round===1 && !s.rope && who().ground && who().ammo[Tide.ROPE]===1))
-    assert.ok(await a.evaluate(x=>myTurn() && who().hp===100 && who().x-x>=799 && s.item===0,from))
-    assert.ok(await a.evaluate(x=>Math.abs(who().x-x)<3,ledge.anchor.x))
-    assert.deepEqual(await layout(a),await layout(b))
-    await a.keyboard.press('9')
     await both(p=>p.waitForFunction(()=>s.item===Tide.SNIPER))
     await b.keyboard.press('1')
     const [x,y] = await a.evaluate(()=>[Math.round(who().x*.4), Math.round((who().y+160)*.4)])
@@ -92,7 +70,7 @@ async function main() {
     await b.waitForFunction(()=>ready && myTurn() && seat===1)
     assert.deepEqual(await result(a),await result(b))
     assert.deepEqual(await layout(a),await layout(b))
-    console.log('Rope through refresh, charged recoil, handoff and terrain after rejoin passed')
+    console.log('Rifle selection, charged recoil, handoff and terrain after rejoin passed')
     assert.deepEqual(errors,[])
   } finally {
     await browser?.close()

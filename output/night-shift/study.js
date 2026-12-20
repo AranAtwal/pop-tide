@@ -2,7 +2,7 @@
 ;(() => {
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
-  const {SHOTGUN,DYNAMITE,AIRSTRIKE,ROPE,SNIPER,raid}=Tide
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,raid}=Tide
   const {backdrop}=night
   const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
@@ -142,7 +142,7 @@
   }
   function watch(){
     if(replay)return leaveReplay()
-    if(!clip||s.rope||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
+    if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
     if(clip.example){
       if(!Tide.weapons[s.item]||s.phase!=='aim')return
       clip=samples[s.map*items.length+s.item]??=openingShot(s.item)
@@ -358,54 +358,11 @@
     if(!online||!st.dynamiteSide)return null
     return game.placement(p.x+st.dynamiteSide,p.y,DYNAMITE)
   }
-  // Draw in screen space so the dashed boundary stays legible at full zoom out.
-  function ropeReach(p,{scale,left,top}){
-    const x=left+p.x*scale/2,y=top+(p.y-18)*scale/2
-    const radius=Tide.ropeRange*scale/2,inner=Tide.ropeMin*scale/2
-    g.save()
-    g.beginPath()
-    g.rect(0,0,800,450)
-    g.moveTo(x+radius,y);g.arc(x,y,radius,0,2*PI)
-    g.fillStyle='#0b092745';g.fill('evenodd')
-    g.beginPath();g.arc(x,y,radius,0,2*PI)
-    g.setLineDash([7,5])
-    g.lineWidth=3;g.strokeStyle='#17112baf';g.stroke()
-    g.lineWidth=1.5;g.strokeStyle='#80ffe5';g.stroke()
-    g.beginPath();g.arc(x,y,inner,0,2*PI)
-    g.setLineDash([2,4]);g.lineWidth=1;g.strokeStyle='#fff6c7b0';g.stroke()
-    g.restore()
-  }
-  function tether(p,spot,preview,ink='#6affdc'){
-    const x=p.x/2+13*p.dir,y=p.y/2-11,u=spot.x/2,v=spot.y/2
-    const size=Math.max(1,1/zoom)
-    g.save()
-    g.beginPath();g.moveTo(x,y)
-    if(spot.lift){
-      const start=(spot.ticks||0)/spot.duration
-      for(let t=start+1/48;t<1;t+=1/48){
-        const point=Tide.ropePoint(spot,t)
-        g.lineTo(point.x/2,point.y/2-9)
-      }
-    }
-    g.lineTo(u,v)
-    if(preview)g.setLineDash([5*size,4*size])
-    g.strokeStyle=K;g.lineWidth=4*size;g.stroke()
-    g.strokeStyle=preview?ink:Y;g.lineWidth=2*size;g.stroke()
-    g.restore()
-    disc(u,v,7*size,7*size,K);disc(u,v,5*size,5*size,ink);disc(u,v,3*size,3*size,K)
-    cross(u,v,F,2*size)
-  }
-  function aim(p,t,s,preview,rope){
+  function aim(p,t,s,preview){
     if(!p.ground || (p.walking&&s.item!==DYNAMITE) || p.prep) return
     if(!Tide.charges(s.item)&&s.item!==SHOTGUN){
       if(replay||(!myTurn()&&!preview))return
-      const {x,y}=world()
-      if(s.item===ROPE){
-        if(rope.spot)tether(p,rope.spot,true,rope.ink)
-        else print('X',x/2,y/2,'#ff4435',2/Math.min(zoom,1))
-        return
-      }
-      const pos=s.item===DYNAMITE?preview:game.placement(x,y,s.item)
+      const {x,y}=world(),pos=s.item===DYNAMITE?preview:game.placement(x,y,s.item)
       if(!pos)print('X',s.item===DYNAMITE?p.x/2+(x>=p.x?17:-17):x/2,s.item===DYNAMITE?p.y/2-7:y/2,'#ff4435',2)
       else if(s.item===AIRSTRIKE){
         // Five drop lines stop at the first layer of cover. Show the row even over water.
@@ -677,7 +634,7 @@
       rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
       if(inControl)rec.contact=null
       night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:impactPose(rec.pose,rec.contact),
-        recoil:active&&(!rec.pose||st.item===SNIPER)?kick:0,attached:active&&!!st.rope,land:rec.land,reduced,look,
+        recoil:active&&(!rec.pose||st.item===SNIPER)?kick:0,land:rec.land,reduced,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
       if(rec.contact){
         rec.contact.age+=d
@@ -701,7 +658,7 @@
     buttons.forEach((el,i)=>{
       el.classList.toggle('selected',st.item===i)
       const loaded=st.secondShell&&i===SHOTGUN
-      el.disabled=!myTurn()||!!st.power||!!st.rope||(st.secondShell?!loaded:!p.ammo[i])||(i===3&&st.grew)
+      el.disabled=!myTurn()||!!st.power||(st.secondShell?!loaded:!p.ammo[i])||(i===3&&st.grew)
       const v=loaded?'1/2':p.ammo[i]<0?'∞':String(p.ammo[i])
       if(el.children[1].textContent!==v)el.children[1].textContent=v
     })
@@ -780,7 +737,7 @@
     }
     print(label,175,430,ink,1,0,1)
   }
-  function ui(st,t,rope){
+  function ui(st,t){
     mapGuide(st)
     const p=st.players[st.turn],aiming=st.phase==='aim'
     const color=playerInk(p,st.turn)
@@ -838,14 +795,12 @@
         'Blink  /  Teleport and end turn','Sprout  /  Grow a platform',
         st.secondShell?'Shotgun  /  One shell left':'Shotgun  /  Two shots',
         'Dynamite  /  4s fuse','Air Strike  /  Five bombs',
-        st.rope?(myTurn()?'Reeling in  /  Space to release':'Reeling in'):'Grappling Rope  /  1 stamina section',
         st.power?'Sniper Rifle  /  '+Tide.rifleDamage(st.power)+' damage':'Sniper Rifle  /  Up to 80 damage'
       ][st.item]
       const note=st.secondShell?title:tip||(st.practice&&st.item<2?'Practice aim':title)
       print(note,400,fold?423:397,Y,1,1)
       const hint=st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
         st.item===SNIPER?'Hold to charge damage and recoil  /  Fire down to launch yourself':
-        st.item===ROPE?rope.hint:
         !st.stamina&&st.item===DYNAMITE?'No stamina to retreat  /  Click to plant anyway':
         !st.stamina?'Out of stamina  /  Aim and fire or press P to pass':
         st.item===SHOTGUN?(st.secondShell?'Aim again and click for your second shot':'Click to fire  /  Aim again after the pump'):
@@ -865,23 +820,6 @@
       if(st.lost.length)msg=st.lost.join(' + ')+' out!'
       print(msg,400,424,Y,1,1)
     }
-  }
-  function ropePreview(st,camera){
-    if(st.item!==ROPE||st.phase!=='aim'||replay)return
-    const p=st.players[st.turn]
-    if(!myTurn())return {hint:p.name+(st.rope?' is crossing':' is aiming the rope')}
-    if(st.rope)return {hint:'Space to let go early  /  Land to take your shot'}
-    if(!Tide.jumpsLeft(st.stamina))return {hint:'Need 1 stamina section  /  Choose another tool'}
-    if(!p.ground||p.prep)return {hint:'Land to use the rope'}
-    ropeReach(p,camera)
-    const {x,y}=world(),d=Tide.ropeDistance(p,x,y)
-    const spot=game.placement(x,y,ROPE)
-    const wall=spot&&game.solid(spot.x,spot.y-6)
-    const short=spot&&Math.hypot(spot.x-x,spot.y-y)>40
-    const prompt=d>Tide.ropeRange?'Out of range':d<Tide.ropeMin?'Too close':
-      !spot?'Aim at a ledge':wall?'Cliff face  /  Aim higher':short?'Blocked  /  Hooks nearer ground':
-      spot.lift?'Arc to ledge':'Hook terrain'
-    return {spot,ink:wall||short?Y:undefined,hint:prompt+'  /  '+Math.ceil(d)+' of '+Tide.ropeRange}
   }
   // The island texture ends at world y=0. Project the flight separately so
   // the projectile, smoke and fuse can use the full visible sky above it.
@@ -976,7 +914,6 @@
     backdrop.drawImage(night.front.canvas,0,0)
     backdrop.restore()
     const preview=dynamitePreview(st),charge=st.shots[0]
-    const rope=ropePreview(st,camera)
     if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
     else if(preview)dangerRing(preview,camera)
     const boxes=supplies(st,t,camera)
@@ -993,8 +930,7 @@
     night.teamMarks(st.players,scale)
     players(st,t,d)
     ctx.restore()
-    if(st.rope)tether(st.players[st.turn],st.rope,false)
-    const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview,rope)
+    const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview)
     particles(d)
     if(flyover!==null){
       const b=st.shots[0]
@@ -1055,7 +991,7 @@
     const b=st.shots[0]
     if(b&&b.item!==AIRSTRIKE&&b.y*scale/2+top<0)
       print('^ '+R(-top*2/scale-b.y),clamp(left+b.x*scale/2,25,775),34,Y,1,1)
-    ui(st,t,rope)
+    ui(st,t)
     ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
   }
   window.paintGame=function(t,d){
@@ -1071,7 +1007,7 @@
     const view=night.syncInput?.()||s
     record(t,d,events)
     if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
-    $('review').hidden=!clip||online||!!s.rope||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
+    $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     draw(view,t,d,events)
   }
   requestAnimationFrame(frame)

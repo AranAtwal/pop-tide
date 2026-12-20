@@ -77,13 +77,13 @@ test('A teammate intercepts the shot without awarding damage credit', () => {
   assert.equal(game.s.players[0].damage, 0)
 })
 
-test('Cancelled charge costs nothing and only the rifle qualifies as an unlimited attack of the new pair', () => {
+test('Cancelled charge costs nothing and the rifle qualifies as an unlimited attack', () => {
   const game = range(), p = game.s.players[0]
   game.command('charge', 'mouse')
   game.command('cancel')
   game.command('fire')
   assert.deepEqual([game.s.shots.length, p.ammo[SNIPER], p.x], [0,1,340])
-  const ammo = Tide.items.map((_,i) => i === Tide.ROPE ? -1 : 0)
+  const ammo = Tide.items.map((_,i) => i === 3 ? -1 : 0)
   assert.equal(Tide.validRules({...Tide.defaultRules, ammo}), false)
   ammo[SNIPER] = -1
   const custom = range({ rules: {...Tide.defaultRules, ammo} })

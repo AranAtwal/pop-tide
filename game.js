@@ -287,7 +287,7 @@ function release() {
   drag = null
   cmd('move', 0)
   cmd('tilt', 0)
-  if (!s.rope) cmd('cancel')
+  cmd('cancel')
 }
 onblur = release
 function select(i) {
@@ -307,8 +307,7 @@ onkeydown = (e) => {
   if (e.repeat) return
   audioStart()
   if (e.code === 'Escape') {
-    if (s.rope) cmd('cancel')
-    else if (s.power || held) release()
+    if (s.power || held) release()
     else menu()
     return
   }

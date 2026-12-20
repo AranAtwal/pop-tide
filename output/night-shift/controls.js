@@ -1,7 +1,7 @@
 // Night Shift owns movement and shooting. Keep the shared menus and camera.
 ;(() => {
-  const { SHOTGUN, DYNAMITE, ROPE } = Tide
-  const canAim = () => Tide.charges(s.item) || s.item === SHOTGUN || s.item === DYNAMITE || s.item === ROPE
+  const { SHOTGUN, DYNAMITE } = Tide
+  const canAim = () => Tide.charges(s.item) || s.item === SHOTGUN || s.item === DYNAMITE
   const previousDown = window.onkeydown
   const previousUp = window.onkeyup
   const pan = canvas.onpointermove
@@ -127,11 +127,13 @@
     const jump = jumpKeys[key]
     if (jump || key.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
-    if (/^Digit[1-9]$/.test(key) && Number(key.at(-1))<=items.length) {
+    // Keep the previous rifle shortcut while slot 9 is vacant.
+    const slot = key === 'Digit9' && items.length === 8 ? Tide.SNIPER : Number(key.at(-1))-1
+    if (/^Digit[1-9]$/.test(key) && slot < items.length) {
       if (myTurn()) {
         audioStart()
         tip = ''
-        select(Number(key.at(-1))-1)
+        select(slot)
       }
       return
     }
@@ -173,8 +175,7 @@
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>
       <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
       <p><strong>7 Air Strike</strong> &nbsp; Click to call five bombs over the marked strip. They hit the first thing below them.</p>
-      <p><strong>8 Grappling Rope</strong> &nbsp; Click a ledge between the dashed circles (${Tide.ropeMin} to ${Tide.ropeRange} units). The rope can arc over low ridges. Green marks the hook point. Yellow warns of a cliff face or a nearer obstacle. Space releases early. Each successful hook costs one stamina section. Land safely to keep your shot.</p>
-      <p><strong>9 Sniper Rifle</strong> &nbsp; Aim along the dotted line. Hold left click to cycle damage and recoil, then release. A full shot deals 80 HP. Fire down to launch yourself upwards. Cover stops the shot. Esc cancels.</p>
+      <p><strong>8 Sniper Rifle</strong> &nbsp; Aim along the dotted line. Hold left click to cycle damage and recoil, then release. A full shot deals 80 HP. Fire down to launch yourself upwards. Cover stops the shot. Esc cancels.</p>
       <p class="mini">Each turn starts with the whole map in view. Scroll over a target to zoom, right-drag to pan and press F for the full map. Right click toggles the tray. Hold E to speed up bots. P passes. Press R to preview the selected weapon on the opening island, or replay the last shot.</p>`)
   }
   $('help').onclick = help

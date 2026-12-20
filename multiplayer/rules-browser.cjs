@@ -20,13 +20,49 @@ async function test() {
       page.on('pageerror',e=>errors.push(e.message))
     }
     await a.goto(site)
+    await a.waitForFunction(()=>!!window.paintGame)
+    assert.equal(await a.locator('#tools button').count(),8)
+    assert.equal(await a.locator('#tools [aria-label="Grappling Rope"]').count(),0)
+    await a.keyboard.press('9')
+    assert.equal(await a.evaluate(()=>s.item),7)
+    await a.keyboard.press('1')
+    await a.keyboard.press('8')
+    assert.equal(await a.evaluate(()=>items[s.item][0]),'Sniper Rifle')
+    await a.keyboard.press('h')
+    assert.doesNotMatch(await a.innerText('#panel'),/grappling|rope/i)
+    await a.click('#close')
     await a.click('#menu')
     // A saved pre-expansion preset must load without enabling new items.
     await a.evaluate(()=>{
       const rules={...Tide.defaultRules,ammo:[-1,2,1,2,2,1,1]}
-      localStorage.setItem('pop-tide.rules.v1',JSON.stringify([{name:'Classic',time:35,rules}]))
+      const trial = {...rules,ammo:[-1,3,1,2,2,1,1,2,4],nearby:8,gold:[7,8],bundle:[7,8]}
+      const empty = {...trial,nearby:7,bundle:[7],health:false}
+      const duplicate = {...Tide.defaultRules,ammo:[-1,3,1,2,2,1,1,1,1]}
+      localStorage.setItem('pop-tide.rules.v1',JSON.stringify([
+        {name:'Classic',time:35,rules},{name:'Trial',time:35,rules:trial},{name:'Empty',time:35,rules:empty},
+        {name:'One hook',time:35,rules:duplicate},
+      ]))
     })
     await a.click('#show-rules')
+    assert.doesNotMatch(await a.textContent('#rulebook'),/grappling|rope/i)
+    await a.selectOption('#preset','One hook')
+    assert.equal(await a.inputValue('#preset'),'One hook')
+    a.once('dialog',d=>d.accept())
+    await a.click('#remove-preset')
+    assert.equal(await a.inputValue('#preset'),'Standard')
+    assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('pop-tide.rules.v1')).length),4)
+    await a.selectOption('#preset','Trial')
+    assert.equal(await a.inputValue('#ammo-7'),'4')
+    assert.equal(await a.inputValue('#nearby'),'7')
+    assert(await a.isChecked('#gold-7') && await a.isChecked('#bundle-7'))
+    a.once('dialog',d=>d.accept())
+    await a.click('#remove-preset')
+    await a.selectOption('#preset','Empty')
+    assert.equal(await a.inputValue('#nearby'),'-1')
+    assert.equal(await a.inputValue('#every'),'0')
+    assert(await a.isEnabled('#apply-rules'))
+    a.once('dialog',d=>d.accept())
+    await a.click('#remove-preset')
     await a.selectOption('#preset','Classic')
     assert.equal(await a.inputValue('#ammo-1'),'2')
     assert(await a.evaluate(()=>items.slice(7).every((_,i)=>$('ammo-'+(i+7)).value==='off')))
@@ -107,7 +143,7 @@ async function test() {
     await a.click('#begin')
     for (const p of [a,b]) {
       await p.waitForFunction(()=>ready && round===1 && !document.querySelector('dialog[open]'))
-      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0,0]])
+      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0]])
     }
     const fire = () => a.locator('main > canvas').click({position:{x:675,y:230}})
     await fire()

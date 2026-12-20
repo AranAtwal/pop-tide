@@ -17,7 +17,7 @@ const Tide = (() => {
     : { width: W, height: H, sea }
   const demoMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const openingMatch = { ...demoMatch, map: CORAL }
-  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, ROPE = 7, SNIPER = 8
+  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, SNIPER = 7
   // Keep the original 188 ticks to full power and the 65.525% opening
   // practice shot at tick 117. Run the same exponential curve backwards.
   const chargeTicks = 188, chargeCurve = 0.957606255
@@ -53,7 +53,6 @@ const Tide = (() => {
     ['Shotgun', 'Two straight shots. Click once for each shell.'],
     ['Dynamite', 'Click either side to plant nearby. Run for cover!'],
     ['Air Strike', 'Click to drop five bombs in a row from above.'],
-    ['Grappling Rope', 'Click a ledge to reel in. Space releases early.'],
     ['Sniper Rifle', 'Charge for more damage and stronger recoil.'],
   ]
   // Each speed is in world pixels per second. Use the same profile for preview,
@@ -65,7 +64,6 @@ const Tide = (() => {
     { speed: 3800, gravity: 0, wind: 0, radius: 31, damage: 26, kick: 94, lift: 157 },
     { gravity: 0, wind: 0, radius: 116, damage: 76, kick: 238, lift: 414, fuse: 4 },
     { gravity: 980, wind: 0, radius: 46, damage: 29, kick: 78, lift: 167 },
-    null, // Grappling Rope is a movement tool.
     { speed: 5400, gravity: 0, wind: 0, radius: 10, damage: 80, recoil: 395 },
   ]
   const charges = item => item === 0 || item === 1 || item === SNIPER
@@ -74,7 +72,7 @@ const Tide = (() => {
   // -1 means unlimited. Zero means no starting ammo. An item with zero
   // ammo is only available if a supply source explicitly offers it.
   const defaultRules = {
-    ammo: [-1, 3, 1, 2, 2, 1, 1, 2, 1],
+    ammo: [-1, 3, 1, 2, 2, 1, 1, 1],
     nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
     every: 3, health: true, bundle: [1, 2],
   }
@@ -91,19 +89,6 @@ const Tide = (() => {
       typeof r.health === 'boolean' && (!r.every || r.health || r.bundle.length > 0)
   }
   const bodyY = p => p.y - 18
-  const ropeRange = 1200, ropeMin = 60
-  const ropeDistance = (p, x, y) => Math.hypot(x - p.x, y - bodyY(p))
-  // Ease into horizontal travel so the player lifts off before crossing
-  // a lip. The preview and the reel sample this same path at the feet.
-  function ropePoint(r, t) {
-    // Lift clear of the first few terrain pixels on an uphill takeoff.
-    const u = Math.max(0, (t - .04) / .96)
-    const progress = u*u*(3 - 2*u)
-    return {
-      x: r.startX + (r.x - r.startX)*progress,
-      y: r.startY + (r.y - 52 - r.startY)*progress - 4*r.lift*t*(1 - t),
-    }
-  }
   const blastDistance = (p, b) => Math.hypot(p.x - b.x, bodyY(p) - b.y)
   const inBlast = (p, b) => blastDistance(p, b) < damageRange(b.item)
   const raid = { spacing: 68, speed: 925, height: 92, start: -90 }
@@ -481,7 +466,6 @@ const Tide = (() => {
       changes: [],
       item: firstAttack(players[0]),
       dynamiteSide: 0,
-      rope: null,
       secondShell: false,
       tilt: 0,
       tiltAge: 0,
@@ -513,7 +497,6 @@ const Tide = (() => {
       s.power = s.chargeTick = s.chargeDir = 0
     }
     function settle(delay = 1) {
-      if (s.rope) unhook(active())
       clearSteps(active())
       s.phase = 'settle'
       s.secondShell = false
@@ -525,7 +508,6 @@ const Tide = (() => {
       clearCharge()
     }
     function placement(x, y, item) {
-      if (item === ROPE) return anchor(x, y)
       if (item === AIRSTRIKE) {
         const edge = 2 * raid.spacing + 1
         return { x: clamp(x, edge, W - edge), y: clamp(y, raid.height, s.tide) }
@@ -572,102 +554,6 @@ const Tide = (() => {
         s.stamina = 0
         s.move = 0
       }
-    }
-    // Check the whole player against the live mask along each movement
-    // step, including the horizontal sweep before vertical movement.
-    function clearArc(r) {
-      let x = r.startX, y = r.startY
-      for (let i = 1; i <= r.duration; i++) {
-        const next = ropePoint(r, i/r.duration)
-        const top = Math.floor(y) - 32, foot = Math.ceil(y) - 1
-        for (let u = Math.floor(Math.min(x, next.x)); u <= Math.max(x, next.x); u++)
-          for (let v = top; v <= foot; v++) if (solid(u, v)) return false
-        for (let v = Math.floor(next.y) - 32; v < top; v++) if (solid(next.x, v)) return false
-        for (let v = foot + 1; v <= next.y; v++) if (solid(next.x, v)) return false
-        x = next.x
-        y = next.y
-      }
-      return true
-    }
-    function arcToLedge(p, x, y) {
-      // Allow a little imprecision when pointing at a ridge at full-map zoom.
-      let lip = Math.floor(y)
-      while (lip > y - 32 && solid(x, lip - 1)) lip--
-      while (lip < y + 12 && !solid(x, lip)) lip++
-      const distance = ropeDistance(p, x, lip)
-      if (lip >= s.tide || !solid(x, lip) || distance < ropeMin || distance > ropeRange) return null
-      for (let v = lip - 84; v < lip; v++) if (solid(x, v)) return null
-      for (const lift of [64, 128, 192, 240]) {
-        const duration = Math.ceil(Math.max(distance / 500, lift / 150, .55) / dt)
-        const route = {x, y:lip, startX:p.x, startY:p.y, lift, duration}
-        if (clearArc(route)) return route
-      }
-      return null
-    }
-    function anchor(x, y) {
-      const p = active()
-      if (s.rope || !p.ground || p.prep || !p.ammo[ROPE] || !jumpsLeft(s.stamina) ||
-          !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= W || y < 0 || y >= s.tide) return null
-      const dx = x - p.x, dy = y - bodyY(p), d = ropeDistance(p, x, y)
-      if (d < ropeMin || d > ropeRange) return null
-      let direct = null
-      for (let i = 1; i <= Math.min(ropeRange, d + 8); i++) {
-        const u = p.x + dx * i / d, v = bodyY(p) + dy * i / d
-        if (solid(u, v)) {
-          if (i >= ropeMin && v < s.tide) direct = { x: u, y: v }
-          break
-        }
-      }
-      // Keep a clear shot or a deliberate wall grab. When a ridge blocks
-      // the chosen ledge, try the lowest unobstructed route over it first.
-      if (direct && Math.hypot(direct.x-x, direct.y-y) <= 8 && !solid(direct.x,direct.y-6)) return direct
-      return arcToLedge(p, x, y) || direct
-    }
-    function hook(p, spot) {
-      clearSteps(p)
-      s.move = s.tilt = 0
-      spendStamina(jumpCost)
-      s.rope = { ...spot, ticks: 0 }
-      if (spot.x !== p.x) p.dir = Math.sign(spot.x - p.x)
-      p.ground = false
-      p.jumpKind = 'rope'
-      p.takeoff = null
-      p.vx = p.stride = 0
-      p.vy = -260
-      event('hook', spot.x, spot.y, 0, s.turn)
-    }
-    function unhook(p) {
-      s.rope = null
-      s.item = firstAttack(p)
-      p.last = p.lastPower[s.item] || 0
-      event('unhook', p.x, bodyY(p), 0, s.turn)
-    }
-    function reel(p) {
-      const r = s.rope
-      // Pull toward the lip, braking before contact. The ordinary movement
-      // sweep handles walls, ceilings, pickups, gravity and landing damage.
-      const dx = r.x - p.x, dy = r.y - 52 - p.y
-      const distance = Math.hypot(dx, dy)
-      if (++r.ticks > 360 || !solid(r.x, r.y)) return unhook(p)
-      if (r.lift && r.ticks <= r.duration) {
-        const next = ropePoint(r, r.ticks/r.duration)
-        p.stride = (next.x - p.x) / dt
-        p.vy = (next.y - p.y) / dt - g * dt
-        return
-      }
-      if (distance < 28) {
-        // Aim the last short arc just over the hook. A fixed horizontal
-        // kick easily sends a player straight off a narrow landing shelf.
-        p.vy = -60
-        const flight = (Math.sqrt(p.vy ** 2 + 2 * g * (r.y - p.y)) - p.vy) / g
-        const carry = r.lift ? 0 : 3 * Math.sign(dx)
-        const target = solid(r.x + carry, r.y + 2) ? r.x + carry : Math.floor(r.x) + .5
-        p.stride = (target - p.x) / flight
-        return unhook(p)
-      }
-      const pull = Math.min(7, 520 / distance)
-      p.stride += clamp(dx * pull - p.stride, -26, 26)
-      p.vy += clamp(dy * pull - p.vy, -25, 16) - g * dt
     }
     function prepare(p, key) {
       if (s.power || !jumpsLeft(s.stamina)) return
@@ -716,10 +602,6 @@ const Tide = (() => {
       // Move while the shot is in flight. Never permit a second action.
       if (s.phase !== 'aim' && !(canRetreat() && ['move', 'jump', 'flip'].includes(type))) return
       const p = active()
-      if (s.rope && type !== 'pass') {
-        if (type === 'jump' || type === 'flip' || type === 'cancel') unhook(p)
-        return
-      }
       if (type === 'move') {
         const previous = s.move
         s.move = s.power || !s.stamina ? 0 : a
@@ -775,14 +657,12 @@ const Tide = (() => {
         s.result = 'PASS'
         settle(0.3)
       }
-      if (type === 'place' && p.ground && !p.prep && [2, 3, DYNAMITE, AIRSTRIKE, ROPE].includes(s.item)) {
+      if (type === 'place' && p.ground && !p.prep && [2, 3, DYNAMITE, AIRSTRIKE].includes(s.item)) {
         const spot = placement(a, b, s.item)
         if (!spot) return
         if (p.ammo[s.item] > 0) p.ammo[s.item]--
         s.started = true
-        if (s.item === ROPE) {
-          hook(p, spot)
-        } else if (s.item === DYNAMITE || s.item === AIRSTRIKE) {
+        if (s.item === DYNAMITE || s.item === AIRSTRIKE) {
           const planted = s.item === DYNAMITE
           if (planted) {
             p.dir = spot.dir
@@ -1196,7 +1076,7 @@ const Tide = (() => {
       slideSpeed(p, along)
     }
     function hitsCeiling(p, dest) {
-      if (!p.knocked && p.jumpKind !== 'rope') return solid(p.x, dest - 32)
+      if (!p.knocked) return solid(p.x, dest - 32)
       for (let y = Math.floor(p.y) - 32; y >= Math.floor(dest) - 32; y--) {
         if (solid(p.x, y)) return true
       }
@@ -1205,7 +1085,6 @@ const Tide = (() => {
     const settled = p => !p.hp || (p.ground && !p.knocked)
     function move(p) {
       if (!p.hp) return
-      if (s.rope && p === active()) reel(p)
       const control = (s.phase === 'aim' || canRetreat()) && p === active()
       if (p.queue) {
         if (p.ground && control) {
@@ -1233,8 +1112,8 @@ const Tide = (() => {
       if (p.ground) p.stride = moving * speed
       const before = p.x
       const dx = (p.stride + p.vx) * dt
-      // Sweep knockback and rope travel through thin walls one pixel at a time.
-      const steps = p.knocked || p.jumpKind === 'rope' ? Math.ceil(Math.abs(dx)) : 1
+      // Sweep fast knockback through thin walls one terrain pixel at a time.
+      const steps = p.knocked ? Math.ceil(Math.abs(dx)) : 1
       for (let i = 0; dx && i < steps; i++) {
         const next = clamp(p.x + dx / steps, 2, W - 2)
         // Solidity uses whole pixels. Include the last fraction of upward travel
@@ -1326,7 +1205,6 @@ const Tide = (() => {
         p.ground = false
         p.walking = false
       }
-      if (s.rope && p === active() && p.ground) unhook(p)
       if (p.hp && p.y > s.tide + 5) {
         drown(p)
         s.result = 'SPLASH'
@@ -1770,8 +1648,7 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, ROPE, SNIPER, charges, rifleDamage,
-    ropeRange, ropeMin, ropeDistance, ropePoint,
+  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, charges, rifleDamage,
     defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide
