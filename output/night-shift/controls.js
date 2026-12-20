@@ -127,8 +127,7 @@
     const jump = jumpKeys[key]
     if (jump || key.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
-    // Keep the previous rifle shortcut while slot 9 is vacant.
-    const slot = key === 'Digit9' && items.length === 8 ? Tide.SNIPER : Number(key.at(-1))-1
+    const slot = Number(key.at(-1))-1
     if (/^Digit[1-9]$/.test(key) && slot < items.length) {
       if (myTurn()) {
         audioStart()
@@ -176,6 +175,7 @@
       <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
       <p><strong>7 Air Strike</strong> &nbsp; Click to call five bombs over the marked strip. They hit the first thing below them.</p>
       <p><strong>8 Sniper Rifle</strong> &nbsp; Aim along the dotted line. Hold left click to cycle damage and recoil, then release. A full shot deals 80 HP. Fire down to launch yourself upwards. Cover stops the shot. Esc cancels.</p>
+      <p><strong>9 Baseball Bat</strong> &nbsp; Move close and aim to highlight the nearest player in the arc. Aim higher to lift them. Hold left click to charge damage and distance, then release to swing. A miss costs a use and ends your turn. Friendly fire is on. Esc cancels before release.</p>
       <p class="mini">Each turn starts with the whole map in view. Scroll over a target to zoom, right-drag to pan and press F for the full map. Right click toggles the tray. Hold E to speed up bots. P passes. Press R to preview the selected weapon on the opening island, or replay the last shot.</p>`)
   }
   $('help').onclick = help

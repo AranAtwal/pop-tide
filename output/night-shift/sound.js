@@ -92,6 +92,10 @@ night.voice = (() => {
       clink(2160,.65,.052)
       hit('noise',470,1950,.28,.36,.025,.045)
       hit('triangle',216,460,.21,.09,.043,.031)
+    }else if(item===Tide.BAT){
+      // Air rush peaks just before contact, even when the bat misses.
+      hit('noise',420,2340,.19,.38,0,.096)
+      hit('noise',1480,320,.17,.34,.085,.032)
     }else if(item===Tide.SNIPER){
       // A single sharp report, a distant reply, then a metallic bolt.
       hit('noise',10900,2300,.071,.62)
@@ -177,6 +181,13 @@ night.voice = (() => {
     const {k,v,player}=e
     if(k==='fire')launch(v)
     else if(k==='pop')detonate(state.item)
+    else if(k==='smack'){
+      // Short wooden crack, hollow knock and a low body thump.
+      hit('noise',7700,1500,.061,.57)
+      hit('sine',1230,1110,.092,.17)
+      hit('triangle',522,445,.145,.23,.004)
+      hit('sine',176,67,.21,.35,.008)
+    }
     else if(k==='chip'){
       hit('noise',4900,450,.12,.23)
       hit('triangle',1050,270,.106,.074)

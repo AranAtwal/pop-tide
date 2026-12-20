@@ -21,10 +21,14 @@ async function test() {
     }
     await a.goto(site)
     await a.waitForFunction(()=>!!window.paintGame)
-    assert.equal(await a.locator('#tools button').count(),8)
+    assert.equal(await a.locator('#tools button').count(),9)
     assert.equal(await a.locator('#tools [aria-label="Grappling Rope"]').count(),0)
     await a.keyboard.press('9')
-    assert.equal(await a.evaluate(()=>s.item),7)
+    assert.equal(await a.evaluate(()=>items[s.item][0]),'Baseball Bat')
+    await a.keyboard.press('r')
+    await a.waitForSelector('main.reviewing')
+    await a.waitForSelector('main.reviewing',{state:'detached',timeout:15000})
+    assert.deepEqual(await a.evaluate(()=>[s.n,s.started,who().ammo[Tide.BAT],s.players[1].hp]),[0,false,2,100])
     await a.keyboard.press('1')
     await a.keyboard.press('8')
     assert.equal(await a.evaluate(()=>items[s.item][0]),'Sniper Rifle')
@@ -37,9 +41,10 @@ async function test() {
       const rules={...Tide.defaultRules,ammo:[-1,2,1,2,2,1,1]}
       const trial = {...rules,ammo:[-1,3,1,2,2,1,1,2,4],nearby:8,gold:[7,8],bundle:[7,8]}
       const empty = {...trial,nearby:7,bundle:[7],health:false}
-      const duplicate = {...Tide.defaultRules,ammo:[-1,3,1,2,2,1,1,1,1]}
+      const duplicate = {...trial,nearby:1,gold:[5,6,2],bundle:[1,2],ammo:[-1,3,1,2,2,1,1,1,1]}
       localStorage.setItem('pop-tide.rules.v1',JSON.stringify([
         {name:'Classic',time:35,rules},{name:'Trial',time:35,rules:trial},{name:'Empty',time:35,rules:empty},
+        {name:'No hook',time:35,rules:{...duplicate,ammo:[-1,3,1,2,2,1,1,0,1]}},
         {name:'One hook',time:35,rules:duplicate},
       ]))
     })
@@ -49,10 +54,14 @@ async function test() {
     assert.equal(await a.inputValue('#preset'),'One hook')
     a.once('dialog',d=>d.accept())
     await a.click('#remove-preset')
-    assert.equal(await a.inputValue('#preset'),'Standard')
-    assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('pop-tide.rules.v1')).length),4)
+    assert.equal(await a.inputValue('#preset'),'No hook')
+    a.once('dialog',d=>d.accept())
+    await a.click('#remove-preset')
+    assert.equal(await a.inputValue('#preset'),'')
+    assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('pop-tide.rules.v1')).length),5)
     await a.selectOption('#preset','Trial')
     assert.equal(await a.inputValue('#ammo-7'),'4')
+    assert.equal(await a.inputValue('#ammo-8'),'off')
     assert.equal(await a.inputValue('#nearby'),'7')
     assert(await a.isChecked('#gold-7') && await a.isChecked('#bundle-7'))
     a.once('dialog',d=>d.accept())
@@ -123,6 +132,23 @@ async function test() {
     await a.click('#join')
     const invite = await a.inputValue('#invite')
     assert.equal(new URL(invite).origin,site)
+    await b.goto(site)
+    await b.waitForFunction(()=>!!window.paintGame)
+    await b.evaluate(()=>{
+      const rules = {ammo:[-1,2,1,2,2,1,1,3],nearby:7,gold:[],every:3,health:true,bundle:[7]}
+      localStorage.setItem('pop-tide.rules.v2',JSON.stringify([{name:'Sharpshooter',time:35,rules}]))
+    })
+    await b.click('#menu')
+    await b.click('#show-rules')
+    await b.selectOption('#preset','Sharpshooter')
+    assert.equal(await b.inputValue('#ammo-7'),'3')
+    assert.equal(await b.inputValue('#ammo-8'),'off')
+    assert.equal(await b.inputValue('#nearby'),'7')
+    assert(await b.isChecked('#bundle-7'))
+    await b.selectOption('#ammo-7','4')
+    assert.equal(await b.inputValue('#preset'),'')
+    await b.selectOption('#ammo-7','3')
+    assert.equal(await b.inputValue('#preset'),'Sharpshooter')
     await b.goto(invite)
     await b.fill('#name','Guest')
     await b.click('#join')
@@ -143,7 +169,7 @@ async function test() {
     await a.click('#begin')
     for (const p of [a,b]) {
       await p.waitForFunction(()=>ready && round===1 && !document.querySelector('dialog[open]'))
-      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0]])
+      assert.deepEqual(await p.evaluate(()=>[s.map,s.item,s.crates.length,who().ammo]),[2,4,0,[0,0,0,0,-1,0,0,0,0]])
     }
     const fire = () => a.locator('main > canvas').click({position:{x:675,y:230}})
     await fire()

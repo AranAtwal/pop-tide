@@ -71,6 +71,42 @@ async function main() {
     assert.deepEqual(await result(a),await result(b))
     assert.deepEqual(await layout(a),await layout(b))
     console.log('Rifle selection, charged recoil, handoff and terrain after rejoin passed')
+    // Use Blink to bring a real opponent within reach on this room's terrain.
+    await a.click('#menu')
+    await a.click('#begin')
+    await both(p=>p.waitForFunction(()=>round===2 && s.n===0 && !panel.open))
+    await a.keyboard.press('3')
+    await a.waitForFunction(()=>s.item===2)
+    const landing = await a.evaluate(()=>{
+      const q = s.players[1]
+      for (const dir of [-1,1]) for (let d=17; d<=35; d++) {
+        const px = Math.round(q.x*.4+dir*d), x = px/.4
+        const spot = game.placement(x,400,2)
+        if (!spot || Math.hypot(x-q.x,spot.y-q.y)>90) continue
+        if (spot.y-q.y < .54*Math.abs(x-q.x)) return {px,x,dir}
+      }
+    })
+    assert.ok(landing)
+    await a.mouse.click(landing.px,160)
+    await both(p=>p.waitForFunction(()=>s.n===1 && s.turn===1))
+    await b.keyboard.press('9')
+    await both(p=>p.waitForFunction(()=>s.item===Tide.BAT))
+    await a.keyboard.press('8')
+    const aim = await b.evaluate(dir=>[Math.round((who().x+250*dir)*.32),12+Math.round((who().y-164)*.32)],landing.dir)
+    await b.mouse.move(...aim)
+    await both(p=>p.waitForFunction(()=>game.batTarget(who())===s.players[0]))
+    await b.mouse.down()
+    await b.waitForFunction(()=>s.power>.55)
+    await b.mouse.up()
+    await both(p=>p.waitForFunction(()=>s.events.some(e=>e.k==='smack') && s.players[1].ammo[Tide.BAT]===1))
+    await b.reload()
+    await both(p=>p.waitForFunction(()=>ready && round===2 && (s.n===2||s.over)))
+    const swing = p=>p.evaluate(()=>[s.players[1].lastPower[Tide.BAT],s.players[1].ammo[Tide.BAT],
+      s.players[0].hp,s.players[0].x,s.changes.length,s.events.filter(e=>e.k==='smack').length])
+    const hit = await swing(a)
+    assert.deepEqual(hit,await swing(b))
+    assert.ok(hit[0]>.5 && hit[1]===1 && hit[2]<100 && (hit[3]-landing.x)*landing.dir>0 && hit[4]===0 && hit[5]===1)
+    console.log('Blink, bat aim, impact, ammunition, landing and rejoin passed')
     assert.deepEqual(errors,[])
   } finally {
     await browser?.close()

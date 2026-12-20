@@ -51,6 +51,19 @@
       disc(0,0,6,8,K);disc(0,0,5,7,'#b876fa');disc(0,0,3,5,'#49358b')
       line(1,-5,-2,0,'#adffff',2);line(2,0,-1,4,'#adffff',2)
       rect(-2,0,6,2,'#adffff')
+    }else if(i===Tide.BAT){
+      // A diagonal silhouette keeps the knob and barrel legible on a crate.
+      for(const outline of [true,false]){
+        for(let j=-9;j<=7;j++){
+          const r=(j===-9?2:j<0?1:j<3?2:3)+(outline?1:0)
+          disc(j,-j-1,r,r,outline?K:j===-9?'#ffae52':j<-3?'#4271ba':'#c26632')
+        }
+      }
+      line(-2,-1,6,-9,'#ffba59',3)
+      disc(6,-8,2,2,'#ffba59')
+      line(1,-4,6,-9,F)
+      line(2,-7,5,-4,'#ec3738',2)
+      line(-8,6,-7,7,F);line(-6,4,-5,5,F)
     }else if(i===Tide.SNIPER){
       // Long fluted barrel and oversized blue optic above a violet chassis.
       rect(-10,-2,22,4,K);rect(2,-1,9,1,'#caebff')
@@ -307,6 +320,39 @@
     shape('M9.8 -5.1Q9.3 -7.8 11.25 -7.2Q12 -8.56 13.29 -7.79Q14.47 -8.86 15.7 -7.25Q17.74 -5.33 15.33 -3.12Q13.04 -.9 10.75 -2.6Z',v,K,.91)
     line('M11.3 -7.23L12.12 -6.1M13.3 -7.8L14.1 -6.72',.51)
     line('M10.75 -5.42Q11.43 -6.01 12 -4.85',.87,l)
+    c.restore()
+  }
+  const batContact=Tide.weapons[Tide.BAT].contact/Tide.weapons[Tide.BAT].duration
+  function bat(p,power,swing,colors,reduced,contactAngle){
+    const aim=contactAngle??p.angle*PI/180
+    // At contact the grip and sweet spot share the ray from (p.x,p.y-18).
+    const before=1-Math.min(1,swing/batContact)**2
+    const after=1-(1-clamp((swing-batContact)/.48,0,1))**3
+    const ready=1.23+.34*p.angle*PI/180+.48*power
+    const angle=aim+(ready-aim)*before-(.25+.46*Math.max(0,aim))*after
+    const x=14*before+12*cos(angle)*(1-before)
+    const y=(3-6*power)*before+(1-12*sin(angle))*(1-before)
+    forearm(x,y,colors[1])
+    forearm(x+5*cos(angle),y-5*sin(angle),colors[1])
+    c.save();c.translate(x,y);c.rotate(-angle)
+    if(!reduced&&swing>0&&swing<.73){
+      c.save()
+      c.globalAlpha*=sin(PI*swing/.73)**2
+      flat('M24 0Q24 -15 8 -24Q27 -17 27 0Z','#ffd262b0')
+      line('M26 -2Q26 -13 17 -19M21 -6Q19 -12 14 -15',1.3,shine)
+      c.restore()
+    }
+    // Turned maple, a red barrel stripe and a wrapped handle.
+    shape('M-4 -1.5H6C12 -1.5 12 -3.7 20 -3.7H24Q26 -3.7 26 0T24 3.7H20C12 3.7 12 1.5 6 1.5H-4Z','#ffba59')
+    flat('M7 0Q15 .7 25 .3Q25 3 24 3H20C12 3 12 1 7 1Z','#c26632')
+    line('M12 -1Q17 -2.6 23 -2.3',1.1,F)
+    line('M22 -3V3',2.3,hot)
+    line('M22 -2.3V-1.8',1.2,F)
+    shape('M-4 -1.7H10V1.7H-4Z','#4271ba',K,.85)
+    line('M6 -1.3L7.5 1.3M8.5 -1.3L10 1.3',1,F)
+    dot(-4.5,0,1.4,2.7,gold,K)
+    hand(5,0,colors)
+    grip(0,0,colors,true)
     c.restore()
   }
   function equipment(p,item,aim,charge,recoil,colors){
@@ -593,12 +639,16 @@
   }
   c=ctx
   night.actor=function(p,i,t,state){
-    const {active,walking,running,alarm,hurt,pose,recoil,land,reduced,look,phase,charge,item}=state
+    const {active,walking,running,alarm,hurt,pose,land,reduced,look,phase,item}=state
+    const batting=active&&item===Tide.BAT,stroke=batting?state.swing:null
+    const recoil=batting?0:state.recoil
+    const power=stroke==null?state.charge:p.last
+    const charge=power*Math.max(0,1-(stroke??0)/batContact)
     const contact=pose?.contact,crush=pose?.squash||0
     const colors=paletteFor(i,p.team)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
-    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1)
+    const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1||stroke!=null)
     const touching=land&&p.ground&&!p.prep
     const wince=contact ? contact.age<.045+.06*contact.weight : touching&&land.fall&&land.age<.17
     const startle=contact?.heavy&&!wince&&contact.age<.354 ?
@@ -632,9 +682,10 @@
     else if(p.knocked&&p.ground)c.rotate(-.32*Math.sign(p.vx))
     c.scale(dir,1)
 
-    if(armed)equipment(p,item,aim,charge,recoil,colors)
+    if(armed&&batting)bat(p,power,stroke??0,colors,reduced,stroke==null?null:state.contactAngle)
+    else if(armed)equipment(p,item,aim,charge,recoil,colors)
     boots(p,walking,stride,rolling,kick,colors[1])
-    const lean=running?2.4:walking?1:0
+    const lean=running?2.4:walking?1:stroke!=null&&!reduced?1.7*sin(PI*stroke):0
     c.translate(recoil*(item===1?2:-3)-1.75*charge+lean,-bounce+2.8*squash+1.3*charge)
     c.scale(1+squash*.21,1-squash*.32)
     c.rotate(lean*.054)
@@ -658,10 +709,12 @@
     const blink=(pose&&landed>.52)||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
     expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2],wince,startle)
 
-    const x=armed?-7-2*brace:2-reach,y=height-wave
-    joint(-6,2,x,y,3.4,K)
-    joint(-6,2,x,y,1.6,colors[1])
-    hand(x,y,colors)
+    if(!armed||!batting){
+      const x=armed?-7-2*brace:2-reach,y=height-wave
+      joint(-6,2,x,y,3.4,K)
+      joint(-6,2,x,y,1.6,colors[1])
+      hand(x,y,colors)
+    }
     c.restore()
     if(alarm&&!hurt){
       c.translate(15*dir,-16)

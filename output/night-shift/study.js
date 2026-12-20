@@ -2,7 +2,7 @@
 ;(() => {
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
-  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,raid}=Tide
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,BAT,raid}=Tide
   const {backdrop}=night
   const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
@@ -11,6 +11,14 @@
   function openingShot(item){
     const demo=Tide.make(s.map===solo.map?solo:Tide.demoMatch),frames=[],st=demo.s,cmd=demo.command,p=st.players[0]
     cmd('select',item)
+    if(item===BAT){
+      // Bring one player within reach only in the isolated sample.
+      const target=st.players[1]
+      target.x=p.x+55
+      target.y=demo.heights[target.x]
+      cmd('aim',1,st.map===Tide.CORAL?23:16)
+      cmd('charge','mouse')
+    }
     if(item<2){
       // Aim across the opening channel at the far ridge on Coral Keys.
       const angle=st.map===Tide.CORAL?(item?77:37):(item?26:69)
@@ -20,6 +28,7 @@
     let eventID=0
     for(let i=1;i<960;i++){
       demo.tick()
+      if(item===BAT&&i===188)cmd('fire')
       if(item<2&&i===117)cmd('fire')
       if(item===SNIPER && i===1){
         const target=st.players[st.map===Tide.CORAL?3:5]
@@ -131,7 +140,7 @@
     capture.elapsed+=d
     capture.frames.push({t,at:capture.elapsed,d,events,state:{
       players:players.map(p=>({...p,ammo:p.ammo.slice()})),n,turn,phase,move,clock,stamina,tide,seed,map,circuit:s.circuit,shots:shots.map(q=>({...q})),
-      item,retreat,secondShell:s.secondShell,changes:changes.slice(),wind,crates:crates.map(c=>({...c})),result,lost:lost.slice(),turnDamage
+      item,retreat,swing:s.swing,contactAngle:s.contactAngle,secondShell:s.secondShell,changes:changes.slice(),wind,crates:crates.map(c=>({...c})),result,lost:lost.slice(),turnDamage
     }})
     // A replay is already useful once the impact is visible. Keep recording
     // through the landing when the player lets the turn continue.
@@ -162,7 +171,7 @@
     ;({cx,cy,zoom}=replay.view)
     replay=null
     main.classList.remove('reviewing')
-    $('review').textContent=clip.example?'Watch shot  [R]':'Replay  [R]'
+    $('review').textContent=reviewLabel()
     voice.hush();copyIsland(live,island);resetVisuals()
     grounded=livePoses
     patched=s.changes.length;lastSerial=s.serial
@@ -190,7 +199,7 @@
         const st=f.state, p=st.players[st.turn], shots=st.shots
         const b=shots[Math.floor(shots.length/2)]
         followContacts(replay,st.players,f.events)
-        replay.zoom=st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
+        replay.zoom=st.item===BAT?1.92:st.item===AIRSTRIKE?1.16:b||st.phase==='settle'?1.54:1.18
         const hit=!b&&impactTarget(replay,st.players)
         const goal=b?.item===AIRSTRIKE?{x:b.x,y:Math.max(game.height/4,b.y)}:
           b?{x:b.x+.18*b.vx,y:b.y+.14*b.vy}:hit||st.players[replay.player]||st.changes.at(-1)||p
@@ -256,6 +265,11 @@
       if(k==='land')return
     }
     voice.event(e,st)
+    if(k==='smack'){
+      rattle=Math.max(rattle,2+4*v)
+      burst(x,y,16,[Y,F,'#ff812d'],95+95*v,0,260)
+      shocks.push({x,y,age:0,life:.18,kind:k})
+    }
     if(k==='fire'){
       kick=1
       const p=st.players[st.turn],a=p.angle*PI/180
@@ -300,7 +314,14 @@
   function explosions(d){
     for(const q of shocks){
       const {x,y,age}=q
-      if(q.kind==='chip'){
+      if(q.kind==='smack'){
+        const fade=age/q.life
+        for(let i=0;i<9;i++){
+          const a=i*2*PI/9+.14,u=cos(a),v=sin(a)
+          const inner=4+24*fade,outer=inner+(i%2?9:16)*(1-fade)
+          line(x+u*inner,y+v*inner,x+u*outer,y+v*outer,i%2?Y:F,fade<.5?3:1)
+        }
+      }else if(q.kind==='chip'){
         if(age<.084){
           line(q.u,q.v,x,y,'#fff7a077',2)
           line(q.u,q.v,x,y,F)
@@ -358,7 +379,42 @@
     if(!online||!st.dynamiteSide)return null
     return game.placement(p.x+st.dynamiteSide,p.y,DYNAMITE)
   }
+  function batGuide(st,{scale,left,top}){
+    const p=st.players[st.turn],bat=Tide.weapons[BAT]
+    if(st.item!==BAT||st.phase!=='aim'||!p.ground||p.prep||replay)return
+    const target=game.batTarget(p)
+    const friendly=target&&p.team!=null&&p.team===target.team
+    const ink=friendly?dangerRed:target?safeGreen:Y
+    const x=left+p.x*scale/2,y=top+(p.y-18)*scale/2,r=bat.reach*scale/2
+    const start=-Math.min(90,p.angle+bat.arc)*PI/180,end=-Math.max(-90,p.angle-bat.arc)*PI/180
+    // Keep the sector behind the characters and the direction arrow in front.
+    const bg=backdrop
+    bg.save()
+    bg.translate(x,y);bg.scale(p.dir,1)
+    bg.beginPath();bg.moveTo(0,0);bg.arc(0,0,r,start,end);bg.closePath()
+    bg.fillStyle=ink+'29';bg.fill()
+    bg.setLineDash([4,3]);bg.strokeStyle=K;bg.lineWidth=3;bg.stroke()
+    bg.strokeStyle=ink;bg.lineWidth=1.5;bg.stroke()
+    bg.restore()
+    g.save()
+    g.translate(x,y);g.scale(p.dir,1)
+    g.rotate(-p.angle*PI/180)
+    g.beginPath();g.moveTo(r+8,0);g.lineTo(r-2,-5);g.lineTo(r-2,5);g.closePath()
+    g.lineWidth=3;g.strokeStyle=K;g.stroke();g.fillStyle=ink;g.fill()
+    g.restore()
+    if(target){
+      const u=left+target.x*scale/2,v=top+(target.y-18)*scale/2
+      const radius=15*scale+3
+      for(const dx of [-1,1])for(const dy of [-1,1]){
+        const a=u+dx*radius,b=v+dy*radius
+        line(a,b,a-5*dx,b,K,3);line(a,b,a,b-5*dy,K,3)
+        line(a+1,b+1,a+1-5*dx,b+1,ink);line(a+1,b+1,a+1,b+1-5*dy,ink)
+      }
+    }
+    return {target,friendly}
+  }
   function aim(p,t,s,preview){
+    if(s.item===BAT)return
     if(!p.ground || (p.walking&&s.item!==DYNAMITE) || p.prep) return
     if(!Tide.charges(s.item)&&s.item!==SHOTGUN){
       if(replay||(!myTurn()&&!preview))return
@@ -418,7 +474,11 @@
   function chargeMeter(st,{scale,left,top},sight){
     const p=st.players[st.turn],rising=st.chargeDir>0
     const x=clamp(R(left+p.x*.5*scale)-57,3,683)
-    const feet=R(top+p.y*.5*scale)
+    let feet=R(top+p.y*.5*scale)
+    if(st.item===BAT)for(const q of st.players){
+      if(q.hp&&Math.hypot(q.x-p.x,q.y-p.y)<=Tide.weapons[BAT].reach)
+        feet=Math.max(feet,R(top+q.y*.5*scale)+9)
+    }
     const overlaps=y=>sight&&Math.abs(sight[0]-x-57)<66&&Math.abs(sight[1]-y-9)<19
     // Stay below the reticle when aiming down, or above the name at the bottom edge.
     let y=Math.max(33,feet+7)
@@ -495,7 +555,7 @@
       const escaping=i===st.turn&&st.retreat>0&&!p.bot
       const label=p.name+' '+p.hp
       const width=night.measure(label)
-      const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||st.item===SHOTGUN)
+      const offset=active&&(p.angle>46||st.item===BAT)&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||st.item===SHOTGUN)
         ? -(width/2+13)*p.dir:0
       const centre=R(left+p.x*.5*scale)
       if(centre<0||centre>800)continue
@@ -634,6 +694,8 @@
       rec.pose=reduced||inControl?null:tumble(p,rec.pose,d,hit?.age===0?hit.hp:0)
       if(inControl)rec.contact=null
       night.actor(p,i,t,{active,walking,running,alarm,hurt,pose:impactPose(rec.pose,rec.contact),
+        swing:active&&st.item===BAT&&st.phase==='fly'?st.swing/Tide.weapons[BAT].duration:undefined,
+        contactAngle:st.contactAngle,
         recoil:active&&(!rec.pose||st.item===SNIPER)?kick:0,land:rec.land,reduced,look,
         phase:st.phase,charge:active?st.power||0:0,item:st.item})
       if(rec.contact){
@@ -737,7 +799,7 @@
     }
     print(label,175,430,ink,1,0,1)
   }
-  function ui(st,t){
+  function ui(st,t,bat){
     mapGuide(st)
     const p=st.players[st.turn],aiming=st.phase==='aim'
     const color=playerInk(p,st.turn)
@@ -795,11 +857,15 @@
         'Blink  /  Teleport and end turn','Sprout  /  Grow a platform',
         st.secondShell?'Shotgun  /  One shell left':'Shotgun  /  Two shots',
         'Dynamite  /  4s fuse','Air Strike  /  Five bombs',
-        st.power?'Sniper Rifle  /  '+Tide.rifleDamage(st.power)+' damage':'Sniper Rifle  /  Up to 80 damage'
+        st.power?'Sniper Rifle  /  '+Tide.rifleDamage(st.power)+' damage':'Sniper Rifle  /  Up to 80 damage',
+        !bat?'Baseball Bat':!bat.target?'Baseball Bat  /  No target':
+          (bat.friendly?'Teammate  /  ':'In reach  /  ')+bat.target.name+(st.power?'  /  '+Tide.batDamage(st.power)+' damage':'')
       ][st.item]
       const note=st.secondShell?title:tip||(st.practice&&st.item<2?'Practice aim':title)
-      print(note,400,fold?423:397,Y,1,1)
-      const hint=st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
+      print(note,400,fold?423:397,bat?.friendly?dangerRed:Y,1,1)
+      const hint=st.power&&st.item===BAT?'Hold to cycle power  /  Release to swing  /  Esc to cancel':
+        st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
+        st.item===BAT?(bat?.target?'Aim to launch  /  Hold to charge  /  Release to swing':'Move close and aim  /  A miss costs a swing'):
         st.item===SNIPER?'Hold to charge damage and recoil  /  Fire down to launch yourself':
         !st.stamina&&st.item===DYNAMITE?'No stamina to retreat  /  Click to plant anyway':
         !st.stamina?'Out of stamina  /  Aim and fire or press P to pass':
@@ -816,6 +882,7 @@
       let msg=st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
       if(st.phase==='settle'&&next!==-1)msg='NEXT  '+(p.team==null?'':night.teams.kits[st.players[next].team].name+' / ')+st.players[next].name
       if(st.result==='FALL')msg='FALL  /  TURN ENDED    '+msg
+      if(st.item===BAT&&st.result==='MISS')msg='MISS  /  '+msg
       if(stopped)msg='FALL  /  RETREAT ENDED'
       if(st.lost.length)msg=st.lost.join(' + ')+' out!'
       print(msg,400,424,Y,1,1)
@@ -917,6 +984,7 @@
     if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
     else if(preview)dangerRing(preview,camera)
     const boxes=supplies(st,t,camera)
+    const bat=batGuide(st,camera)
     g.save();g.translate(left,top);g.scale(scale,scale)
     backdrop.save();backdrop.translate(left,top);backdrop.scale(scale,scale)
     explosions(d)
@@ -991,22 +1059,25 @@
     const b=st.shots[0]
     if(b&&b.item!==AIRSTRIKE&&b.y*scale/2+top<0)
       print('^ '+R(-top*2/scale-b.y),clamp(left+b.x*scale/2,25,775),34,Y,1,1)
-    ui(st,t)
+    ui(st,t,bat)
     ctx.drawImage(g.canvas,0,0,W,H);ctx.imageSmoothingEnabled=true
+  }
+  function reviewLabel(){
+    if(!clip?.example)return 'Replay  [R]'
+    return s.item===BAT?'Watch swing  [R]':'Watch shot  [R]'
   }
   window.paintGame=function(t,d){
     if(activeGame!==game){
       activeGame=game;capture=null;clip=!opts.teamCount&&s.seed===solo.seed&&(s.map===solo.map||s.map===Tide.demoMatch.map)&&s.players.length===6?{example:true}:null;rebuild(s)
       // A rejoining client receives old impacts in the first snapshot.
       if(online)lastSerial=s.serial
-      $('review').textContent=clip?.example?'Watch shot  [R]':'Replay  [R]'
     }
     const events=s.events.filter(e=>e.id>lastSerial)
     lastSerial=s.serial
     trackCamera(d,events,reduced)
     const view=night.syncInput?.()||s
     record(t,d,events)
-    if(clip&&!clip.example&&$('review').textContent!=='Replay  [R]')$('review').textContent='Replay  [R]'
+    if(clip&&$('review').textContent!==reviewLabel())$('review').textContent=reviewLabel()
     $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     draw(view,t,d,events)
   }

@@ -1,23 +1,29 @@
 // The lobby owns the applied settings. This modal owns an isolated draft.
 // Only the values travel to the server. Preset names stay in this browser.
 night.rules = (() => {
-  const key = 'pop-tide.rules.v2'
+  const key = 'pop-tide.rules.v3'
   function readPresets() {
     const current = localStorage.getItem(key)
     // Keep the original presets intact for the parked playtest. In the
     // nine-slot format the rope occupied index 7 and the rifle index 8.
-    const entries = JSON.parse(current ?? localStorage.getItem('pop-tide.rules.v1') ?? '[]')
+    const previous = current === null ? localStorage.getItem('pop-tide.rules.v2') : null
+    const entries = JSON.parse(current ?? previous ?? localStorage.getItem('pop-tide.rules.v1') ?? '[]')
     if (!Array.isArray(entries)) return []
     if (current === null) for (const entry of entries) {
       const r = entry?.rules
       if (!Array.isArray(r?.ammo)) continue
       if (r.ammo.length === 7) r.ammo.push(0)
-      else if (r.ammo.length === 9 && Array.isArray(r.gold) && Array.isArray(r.bundle)) {
+      else if (previous === null && r.ammo.length === 9 && Array.isArray(r.gold) && Array.isArray(r.bundle)) {
         const remap = i => i === 8 ? Tide.SNIPER : i
         r.ammo.splice(7,1)
         r.nearby = r.nearby === 7 ? -1 : remap(r.nearby)
         for (const pool of ['gold','bundle']) r[pool] = r[pool].filter(i=>i!==7).map(remap)
         if (!r.health && !r.bundle.length) r.every = 0
+      }
+      // Older presets keep exactly their chosen gear. The bat starts off.
+      if (r.ammo.length === 8) {
+        r.ammo.push(0)
+        r.version = Tide.defaultRules.version
       }
     }
     return entries.filter(p => typeof p?.name === 'string' && p.name.length <= 24 &&
@@ -25,6 +31,7 @@ night.rules = (() => {
   }
   const times = [20, 35, 60]
   const single = item => ({
+    version: Tide.defaultRules.version,
     ammo: items.map((_, i) => i === item ? -1 : 0),
     nearby: -1, gold: [], every: 0, health: false, bundle: [],
   })
@@ -34,7 +41,9 @@ night.rules = (() => {
     { name: 'Grenades only', time: 35, rules: single(1) },
   ]
   const settingsOf = o => ({time: o.time, rules: o.rules || Tide.defaultRules})
-  const same = (a,b) => JSON.stringify(settingsOf(a)) === JSON.stringify(settingsOf(b))
+  // Migrated presets can have a different property order.
+  const same = (a,b) => a.time === b.time && Object.keys(Tide.defaultRules).every(k =>
+    JSON.stringify((a.rules || Tide.defaultRules)[k]) === JSON.stringify((b.rules || Tide.defaultRules)[k]))
   const summary = o => presets.find(p => same(p,o))?.name || 'Custom'
   const ammoOptions = [['off','Off'], [0,'Crates only'], ...Array.from({length:9},(_,i)=>[i+1,i+1]), [-1,'Unlimited']]
   const frequency = [[0,'Off'],[1,'Every turn'],...[2,3,4,5,6].map(n=>[n,'Every '+n+' turns'])]
@@ -87,8 +96,9 @@ night.rules = (() => {
       $('every').value = r.every
       $('health').checked = r.health && !!r.every
       $('health').disabled = !editing || !r.every
-      $('gear-tip').textContent = r.ammo[Tide.DYNAMITE] && !r.ammo.some((n,i)=>n && Tide.weapons[i] && i!==Tide.DYNAMITE) ?
-        'For dynamite duels with bots, try Hollow Hills. Bots need a walkable route to their target.' :
+      const melee = [Tide.DYNAMITE,Tide.BAT]
+      $('gear-tip').textContent = melee.some(i=>r.ammo[i]) && !r.ammo.some((n,i)=>n && Tide.weapons[i] && !melee.includes(i)) ?
+        'For close combat with bots, try Hollow Hills. Bots need a walkable route to their target.' :
         'One shotgun use gives two shots. Each crate item adds one use.'
       $('gold-info').textContent = r.gold.length ? 'Each holds one random item marked Gold.' : 'Off. No gold crates on the island.'
       $('drop-info').textContent = r.every ?
