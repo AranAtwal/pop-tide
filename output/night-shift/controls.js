@@ -160,6 +160,9 @@
       <tr><td>Backflip</td><td>S</td></tr>
       <tr><td>Aim</td><td>Move the mouse</td></tr>
       <tr><td>Fire</td><td>Left click</td></tr></table>
+      <p><strong>Teams</strong> &nbsp; Choose the number of teams beside Match setup. The letter by each name marks their team. Friendly fire is on. The last team with anyone alive wins.</p>
+      <p><strong>Turn order</strong> &nbsp; Alternate teams gives each side a turn and rotates through its survivors. In a 1v3 the solo player acts between each opponent. Individual turns follows the player list instead. Press P to pass.</p>
+      <p><strong>Rounds</strong> &nbsp; With alternating teams, a round ends when every survivor has played and the teams finish that rotation. After four rounds the tide rises at every handoff. Winged drops count turns.</p>
       <p><strong>Stamina</strong> &nbsp; Each turn gives you eight seconds of walking or three jumps. Walking drains the bar as you move. A jump or backflip costs one full section. Aiming and firing are free. Save stamina for your retreat.</p>
       <p>Hold A or D as you jump to travel left or right. Your path is set at takeoff. During retreat you run automatically with A or D. At a drop, jump or press the direction again to step off.</p>
       <p><strong>Falls</strong> &nbsp; Losing ${Tide.turnEndingFallDamage} HP or more in one landing ends your turn or stops your retreat. Survive a smaller fall and you can keep going.</p>

@@ -121,7 +121,7 @@
     const {players,turn,phase,n,move,clock,stamina,tide,seed,map,shots,item,retreat,changes,wind,crates,result,lost,turnDamage}=s
     capture.elapsed+=d
     capture.frames.push({t,at:capture.elapsed,d,events,state:{
-      players:players.map(p=>({...p,ammo:p.ammo.slice()})),n,turn,phase,move,clock,stamina,tide,seed,map,shots:shots.map(q=>({...q})),
+      players:players.map(p=>({...p,ammo:p.ammo.slice()})),n,turn,phase,move,clock,stamina,tide,seed,map,circuit:s.circuit,shots:shots.map(q=>({...q})),
       item,retreat,secondShell:s.secondShell,changes:changes.slice(),wind,crates:crates.map(c=>({...c})),result,lost:lost.slice(),turnDamage
     }})
     // A replay is already useful once the impact is visible. Keep recording
@@ -476,7 +476,7 @@
       if(!p.hp)continue
       const active=i===st.turn&&st.phase==='aim'
       const escaping=i===st.turn&&st.retreat>0&&!p.bot
-      const label=p.name+' '+p.hp
+      const label=(p.team==null?'':'ABCDE'[p.team]+' / ')+p.name+' '+p.hp
       const width=night.measure(label)
       const offset=active&&p.angle>46&&p.ground&&!p.prep&&!p.walking&&(st.item<2||st.item===SHOTGUN)
         ? -(width/2+13)*p.dir:0
@@ -492,7 +492,7 @@
         y=R(q[1]-q[3]/2-8)
       }
       busy.push([x,y,width,active||escaping?24:13])
-      print(label,x,y,shades[i][0])
+      print(label,x,y,p.team==null?shades[i][0]:night.teams.colors[p.team])
       if(active||escaping){
         const clear=escaping&&outsideCharge(st)
         // The label shifts sideways for steep shots. Keep its arrow centred
@@ -692,7 +692,7 @@
     st.players.forEach((p,i)=>{
       if(!p.hp)return
       const a=x+p.x*k,b=y+p.y*k-1
-      disc(a,b,3,3,K);disc(a,b,2,2,shades[i][0])
+      disc(a,b,3,3,K);disc(a,b,2,2,p.team==null?shades[i][0]:night.teams.colors[p.team])
       if(i===st.turn)rect(a-2,b-6,5,2,Y)
     })
     print(R(zoom*100)+'%',x,y+h+9,'#9df9ff',1,0,0)
@@ -721,7 +721,8 @@
   }
   function ui(st,t){
     mapGuide(st)
-    const p=st.players[st.turn],aiming=st.phase==='aim',color=shades[st.turn][0]
+    const p=st.players[st.turn],aiming=st.phase==='aim'
+    const color=p.team==null?shades[st.turn][0]:night.teams.colors[p.team]
     main.classList.toggle('fired',!aiming||p.bot)
     const meter=aiming?st.power:p.last
     const power=Math.round(100*(meter||0))+'%'
@@ -731,7 +732,16 @@
     const escaping=st.retreat>0&&!p.bot
     if(escaping)print(st.stamina?'RUN':retreatTime(st),30,407,Y,1,1)
     else print(Math.max(0,Math.ceil(st.clock)),30,407,st.clock<6?'#ff584a':Y,2)
-    print(p.name+(p.bot?' / CPU':''),56,401,color,1,1,0)
+    if(p.team!=null){
+      plate(10,370,173,17)
+      print('TEAM '+'ABCDE'[p.team],16,378,color,1,1,0)
+      print('ROUND '+st.circuit,175,378,F,1,0,1)
+      if(online && st.players[seat]?.team!=null){
+        const yours=st.players[seat].team
+        print(seat===st.turn&&aiming?'YOUR TURN':'YOU  /  '+'ABCDE'[yours],92,378,night.teams.colors[yours],1,1)
+      }else if(p.bot)print('CPU',92,378,F)
+    }
+    print(p.name+(p.bot&&p.team==null?' / CPU':''),56,401,color,1,1,0)
     print('TURN '+(st.n+1),175,401,F,1,0,1)
     print(st.item<2?Math.round(p.angle)+'°  '+power:items[st.item][0],56,414,F,1,0,0)
     if(st.item<2){
@@ -779,7 +789,7 @@
       const next=game.nextSeat()
       const stopped=hits.find(q=>q.turn===st.n&&q.id===st.turn&&q.fall==='retreat')
       let msg=st.secondShell?'RELOADING':p.bot?(accelerating()?'FAST FORWARD':'Hold E to speed up'):items[st.item][0]
-      if(st.phase==='settle'&&next!==-1)msg='NEXT  '+st.players[next].name
+      if(st.phase==='settle'&&next!==-1)msg='NEXT  '+(p.team==null?'':'ABCDE'[st.players[next].team]+' / ')+st.players[next].name
       if(st.result==='FALL')msg='FALL  /  TURN ENDED    '+msg
       if(stopped)msg='FALL  /  RETREAT ENDED'
       if(st.lost.length)msg=st.lost.join(' + ')+' out!'
@@ -956,7 +966,7 @@
   }
   window.paintGame=function(t,d){
     if(activeGame!==game){
-      activeGame=game;capture=null;clip=s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
+      activeGame=game;capture=null;clip=!opts.teamCount&&s.seed===solo.seed&&s.map===1&&s.players.length===6?{example:true}:null;rebuild(s)
       // A rejoining client receives old impacts in the first snapshot.
       if(online)lastSerial=s.serial
       $('review').textContent=clip?.example?'Watch shot  [R]':'Replay  [R]'

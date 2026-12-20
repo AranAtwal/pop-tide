@@ -36,6 +36,47 @@ const send = (client, data) => {
 }
 const isIsland = map => Number.isInteger(map) && map >= 0 && map < Tide.maps.length
 const isTurnTime = time => [20, 35, 60].includes(time)
+const isTeamCount = count => count === 0 || (Number.isInteger(count) && count >= 2 && count <= 5)
+const isTurnOrder = order => order === 'teams' || order === 'players'
+const teamSeats = r => r.opts.teamCount ? r.members.map(m => m.team) : null
+
+function smallestTeam(r) {
+  if (!r.opts.teamCount) return null
+  const sizes = Array(r.opts.teamCount).fill(0)
+  for (const m of r.members) sizes[m.team]++
+  return sizes.indexOf(Math.min(...sizes))
+}
+
+function editTeams(r, m, msg) {
+  const { teamCount } = r.opts
+  if (msg.type === 'team') {
+    if (!Number.isInteger(msg.team) || msg.team < 0 || msg.team >= teamCount) return
+    // Seats shift when someone leaves. Never redirect an old click to the next guest.
+    const target = r.members.find(p => p.memberId === msg.memberId)
+    if (!target || (target !== m && m !== r.leader) || target.team === msg.team) return
+    target.team = msg.team
+  } else {
+    if (m !== r.leader) return
+    if (msg.type === 'turnOrder') {
+      if (!isTurnOrder(msg.turnOrder) || r.opts.turnOrder === msg.turnOrder) return
+      r.opts.turnOrder = msg.turnOrder
+    } else if (msg.type === 'teamCount') {
+      if (!isTeamCount(msg.teamCount) || teamCount === msg.teamCount) return
+      r.opts.teamCount = msg.teamCount
+      r.members.forEach((p, i) => { p.team = msg.teamCount ? i % msg.teamCount : null })
+      r.departed.clear()
+    } else if (msg.type === 'shuffleTeams' && teamCount) {
+      const pool = r.members.slice()
+      for (let i = 0; pool.length; i++) {
+        const [p] = pool.splice(randomInt(pool.length), 1)
+        p.team = i % teamCount
+      }
+      r.departed.clear()
+    } else return
+  }
+  info(r)
+}
+
 function tally(r) {
   const counts = Tide.maps.map(() => 0)
   for (const m of r.members) if (m.vote != null) counts[m.vote]++
@@ -84,7 +125,10 @@ function pickIsland(r, m, msg) {
   info(r)
 }
 function info(r) {
-  const list = r.members.map((m) => ({ name: m.name, online: !!m.client, host: r.leader === m }))
+  const list = r.members.map((m) => ({
+    memberId: m.memberId, name: m.name, online: !!m.client, host: r.leader === m,
+  }))
+  const teams = teamSeats(r)
   const counts = r.selection.mode === 'voting' ? tally(r) : null
   r.members.forEach((m, i) =>
     send(m.client, {
@@ -99,6 +143,7 @@ function info(r) {
       // Only send each player their own choice and the shared totals.
       opts: r.match ? r.opts : {
         ...r.opts,
+        teams,
         selection: counts ? { ...r.selection, counts, mine: m.vote ?? null } : r.selection,
       },
     }),
@@ -159,32 +204,43 @@ ws.on('connection', (client, req) => {
         if (!m && (r.match || r.members.length >= 6)) return fail('Match started or room full.')
       } else {
         if (rooms.size >= 32) return fail('Please try later.')
-        const { time = 35, rules = Tide.defaultRules } = msg
-        if (!isTurnTime(time) || !Tide.validRules(rules)) return fail('Invalid match settings.')
+        const { time = 35, rules = Tide.defaultRules, teamCount = 0, turnOrder = 'teams' } = msg
+        if (!isTurnTime(time) || !Tide.validRules(rules) || !isTeamCount(teamCount) || !isTurnOrder(turnOrder))
+          return fail('Invalid match settings.')
         const id = randomBytes(16).toString('hex')
         r = {
           id,
           round: 0,
           members: [],
+          nextMemberId: 1,
+          departed: new Map(),
           selection: { mode: 'host' },
           voteNumber: 0,
           opts: {
             map: isIsland(msg.map) ? msg.map : 0,
             seed: Math.floor(Math.random() * 100000),
-            time, rules,
+            time, rules, teamCount, turnOrder,
           },
         }
         rooms.set(id, r)
       }
       if (!m) {
-        let name =
-          String(msg.name || '')
+        const returning = r.departed.get(msg.secret)
+        r.departed.delete(msg.secret)
+        const base =
+          String(msg.name || returning?.name || '')
             .replace(/[^a-zA-Z0-9 _-]/g, '')
             .trim()
             .slice(0, 10) || Tide.names[r.members.length]
-        if (r.members.some((p) => p.name === name))
-          name = name.slice(0, 7) + ' ' + (r.members.length + 1)
-        m = { name, secret: randomBytes(20).toString('hex') }
+        let name = base
+        for (let suffix = r.members.length + 1; r.members.some(p => p.name === name); suffix++)
+          name = base.slice(0, 7) + ' ' + suffix
+        m = {
+          name,
+          secret: returning ? msg.secret : randomBytes(20).toString('hex'),
+          memberId: returning ? returning.memberId : r.nextMemberId++,
+          team: returning ? returning.team : smallestTeam(r),
+        }
         r.members.push(m)
       }
       if (m.client) m.client.close()
@@ -196,6 +252,8 @@ ws.on('connection', (client, req) => {
       return
     }
     if (m.client !== client) return
+    if (!r.match && ['team', 'teamCount', 'turnOrder', 'shuffleTeams'].includes(msg.type))
+      return editTeams(r, m, msg)
     if (msg.type === 'rules') {
       if (r.match || m !== r.leader || !isTurnTime(msg.time) || !Tide.validRules(msg.rules)) return
       // Commit the entire draft together, leaving any ongoing island vote intact.
@@ -208,8 +266,12 @@ ws.on('connection', (client, req) => {
     if (msg.type === 'restart' && Date.now() - (r.lastStart || 0) < 1500) return fail('Try again in a moment.')
     if (msg.type === 'restart' && m === r.leader && r.members.length >= 2) {
       if (r.members.some((p) => !p.client)) return fail('Waiting for disconnected players.')
+      const teams = teamSeats(r)
+      if (teams && new Set(teams).size !== r.opts.teamCount) return info(r)
+      r.departed.clear()
       r.opts = {
         ...r.opts,
+        teams,
         count: r.members.length,
         humans: r.members.length,
         names: r.members.map((p) => p.name),
@@ -233,8 +295,12 @@ ws.on('connection', (client, req) => {
     clearTimeout(loginTimer)
     if (!m || m.client !== client) return
     m.client = null
-    if (!r.match) r.members = r.members.filter((p) => p !== m)
-    else if (r.members[r.match.s.turn] === m) {
+    if (!r.match) {
+      r.members = r.members.filter((p) => p !== m)
+      // A refresh can reclaim its assignment without reserving a seat or ballot.
+      r.departed.set(m.secret, { memberId: m.memberId, team: m.team, name: m.name })
+      if (r.departed.size > 6) r.departed.delete(r.departed.keys().next().value)
+    } else if (r.members[r.match.s.turn] === m) {
       r.match.command('move', 0)
       r.match.command('tilt', 0)
       r.match.s.practice = false

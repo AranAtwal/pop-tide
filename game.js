@@ -447,9 +447,9 @@ function finish() {
     .map(
       (p, i) =>
         '<tr style="color:' +
-        colors[i] +
+        (p.team == null ? colors[i] : night.teams.colors[p.team]) +
         '"><td>' +
-        p.name +
+        (p.team == null ? '' : 'Team ' + 'ABCDE'[p.team] + ' · ') + p.name +
         '</td><td>' +
         p.throws +
         '</td><td>' +
@@ -469,7 +469,7 @@ function finish() {
       (s.n ? 's' : '') +
       '</p>' +
       closing +
-      '<table><tr><th>Player</th><th>Throws</th><th>Damage</th><th>HP</th></tr>' +
+      '<table><tr><th>Player</th><th>Throws</th><th>' + (opts.teamCount ? 'Enemy damage' : 'Damage') + '</th><th>HP</th></tr>' +
       rows +
       '</table><div class="row"><button id="setup">Match options</button>' +
       (!online || host ? '<button id="replay" class="primary">Rematch</button>' : '') +
@@ -555,10 +555,13 @@ function leave() {
 function roomMenu() {
   if (!ready) return night.lobby.room()
   const list = roster
-    .map((p, i) => '<p>' + p.name + (i === seat ? ' (you)' : '') + (p.online ? '' : ' • away') + '</p>')
+    .map((p, i) => '<p>' + (roomOpts.teams ? 'Team ' + 'ABCDE'[roomOpts.teams[i]] + ' · ' : '') +
+      p.name + (i === seat ? ' (you)' : '') + (p.online ? '' : ' • away') + '</p>')
     .join('')
   dialog(
     'Private match',
+    (roomOpts.teamCount ? '<p class="mini">' + (roomOpts.turnOrder === 'players' ? 'Individual turns' : 'Alternate teams') +
+      ' · Friendly fire on</p>' : '') +
     list + '<button id="show-rules">View match rules</button><p class="mini">The clock keeps running while this menu is open.</p>' +
       volumeRow +
       '<div class="row"><button id="leave">Leave</button>' +
@@ -590,6 +593,7 @@ function connect() {
       id: room,
       secret: sessionStorage.getItem('tide:' + room),
       map: roomOpts.map, time: roomOpts.time, rules: roomOpts.rules,
+      teamCount: roomOpts.teamCount, turnOrder: roomOpts.turnOrder,
     })
   }
   ws.onmessage = (e) => {

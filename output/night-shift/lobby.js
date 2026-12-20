@@ -111,7 +111,8 @@ night.lobby = (() => {
   }
 
   function setup() {
-    const draft = {...opts, rules:opts.rules || Tide.defaultRules, seed: Math.floor(Math.random()*100000)}
+    const draft = {teamCount:0, turnOrder:'teams', ...opts, teams:opts.teams?.slice() || null,
+      rules:opts.rules || Tide.defaultRules, seed: Math.floor(Math.random()*100000)}
     const names = Tide.names.map((name,i) => opts.names?.[i] || name)
     let nickname = connectedName
     function form(privateRoom) {
@@ -155,28 +156,32 @@ night.lobby = (() => {
         $('local').onclick = () => { if (privateRoom) form(false) }
       }
       if (privateRoom) {
+        night.teams.setup(draft, null)
         $('name').value = nickname
         $('name').oninput = () => { nickname = $('name').value }
-        $('join').onclick = () => joinRoom('', nickname, {map:draft.map, time:draft.time, rules:draft.rules})
+        $('join').onclick = () => joinRoom('', nickname, {map:draft.map, time:draft.time, rules:draft.rules,
+          teamCount:draft.teamCount, turnOrder:draft.turnOrder})
         $('name').onkeydown = e => { if (e.key === 'Enter') $('join').click() }
         $('name').focus()
         return
       }
+      const updateTeams = night.teams.setup(draft, names)
       function players() {
         draft.count = +$('count').value
         draft.humans = Math.min(draft.count,draft.humans)
         $('humans').replaceChildren(...Array.from({length:draft.count},(_,i)=>new Option(i+1,i+1)))
         $('humans').value = draft.humans
         $('names').innerHTML = names.slice(0,draft.count).map((_,i) =>
-          '<label class="player-slot" style="--team:'+colors[i]+'">'+face(i)+
+          '<div class="player-slot" style="--team:'+colors[i]+'">'+face(i)+
           '<input maxlength="10" autocomplete="off" aria-label="Player '+(i+1)+' name">' +
-          '<span class="role">'+(i<draft.humans?'P'+(i+1):'CPU')+'</span></label>'
+          '<span class="role">'+(i<draft.humans?'P'+(i+1):'CPU')+'</span></div>'
         ).join('')
         $('names').querySelectorAll('input').forEach((input,i)=>{
           input.value=names[i]
           input.placeholder=Tide.names[i]
-          input.oninput=()=>{names[i]=input.value}
+          input.oninput=()=>{names[i]=input.value; updateTeams()}
         })
+        updateTeams()
       }
       $('count').onchange = players
       $('humans').onchange = () => { draft.humans=+$('humans').value; players() }
@@ -295,7 +300,7 @@ night.lobby = (() => {
     night.rules.refresh(settings)
     // Don't rebuild portraits or re-announce the roster on every vote.
     const key = JSON.stringify([seat,roster])
-    if ($('roster').dataset.key === key) return
+    if ($('roster').dataset.key === key) return night.teams.room(settings)
     $('roster').dataset.key = key
     $('occupancy').textContent = roster.length+' / 6'
     $('roster').innerHTML = Tide.names.map((_,i)=>{
@@ -306,6 +311,7 @@ night.lobby = (() => {
         (p.host?'<span class="crown">'+icon('crown')+'Host</span>':'')+'</div>'
     }).join('')
     $('roster').querySelectorAll('.player-name').forEach((el,i)=>{el.textContent=roster[i].name})
+    night.teams.room(settings)
   }
   return {setup,invitation,room}
 })()

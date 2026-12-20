@@ -256,6 +256,75 @@ const Tide = (() => {
     }
     return supplies.concat(contested)
   }
+  const allied = (a, b) => a === b || (a.team != null && a.team === b.team)
+  function hasOpposition(players) {
+    const survivor = players.find(p => p.hp)
+    return players.some(p => p.hp && !allied(p, survivor))
+  }
+  // State lives in the snapshot, so a reconnecting spectator can predict
+  // the same seat without replaying earlier turns or advancing a cursor.
+  function beginTurns(state, teams, teamCount, turnOrder) {
+    if (!Array.isArray(teams) || teams.length !== state.players.length ||
+        !Number.isInteger(teamCount) || teamCount < 2 || teamCount > 5 ||
+        new Set(teams).size !== teamCount ||
+        !teams.every(t => Number.isInteger(t) && t >= 0 && t < teamCount) ||
+        !['teams', 'players'].includes(turnOrder)) throw new RangeError('Invalid team setup')
+    state.players.forEach((p,i) => { p.team = teams[i] })
+    if (turnOrder === 'teams') {
+      state.lastByTeam = Array(teamCount).fill(-1)
+      state.lastByTeam[teams[0]] = 0
+      state.playedSeats = 1 // Seat zero has the opening turn.
+    }
+  }
+  function followingSeat({players, turn, lastByTeam}) {
+    if (players[turn].team != null && !hasOpposition(players)) return -1
+    if (!lastByTeam) {
+      for (let offset = 1; offset < players.length; offset++) {
+        const seat = (turn + offset) % players.length
+        if (players[seat].hp) return seat
+      }
+      return -1
+    }
+    // A fallen player's seat still anchors the order within its team.
+    for (let step = 1; step < lastByTeam.length; step++) {
+      const team = (players[turn].team + step) % lastByTeam.length
+      for (let offset = 1; offset <= players.length; offset++) {
+        const seat = (lastByTeam[team] + offset) % players.length
+        if (players[seat].team === team && players[seat].hp) return seat
+      }
+    }
+    return -1
+  }
+  function endsCircuit({players, turn, lastByTeam, playedSeats}, next) {
+    if (!lastByTeam) return next < turn
+    // Finish a full rotation relative to the original opening team, even
+    // if that team has fallen. Smaller teams can act several times before
+    // every surviving member of the largest team has had a turn.
+    const size = lastByTeam.length
+    const order = i => (players[i].team - players[0].team + size) % size
+    return order(next) < order(turn) && players.every((p,i) => !p.hp || (playedSeats & (1 << i)))
+  }
+  function takeSeat(state, next) {
+    if (endsCircuit(state, next)) {
+      state.circuit++
+      if (state.lastByTeam) state.playedSeats = 0
+    }
+    if (state.lastByTeam) {
+      state.playedSeats |= 1 << next
+      state.lastByTeam[state.players[next].team] = next
+    }
+    state.turn = next
+  }
+  function turnPreview(teams, turnOrder = 'teams', limit = 6) {
+    if (!teams || new Set(teams).size < 2) return []
+    const state = {players: teams.map(() => ({hp:100})), turn: 0, circuit: 1}
+    beginTurns(state, teams, new Set(teams).size, turnOrder)
+    return Array.from({length:limit}, () => {
+      const seat = state.turn
+      takeSeat(state, followingSeat(state))
+      return seat
+    })
+  }
   function make(opts = {}) {
     const rules = validRules(opts.rules) ? opts.rules : defaultRules
     const { map = 0, seed = 32, count = 2, humans = 1, time = 35 } = opts
@@ -343,6 +412,7 @@ const Tide = (() => {
       over: '',
       crates: startingCrates(players, heights, sea, seed, map === AURORA, rules),
     }
+    if (opts.teamCount) beginTurns(s, opts.teams, opts.teamCount, opts.turnOrder ?? 'teams')
     const solid = (x, y) =>
       x >= 0 && y >= 0 && x < W && y < H && mask[Math.floor(y) * W + Math.floor(x)] === 1
     function change(x, y, rx, ry, fill = false) {
@@ -620,7 +690,7 @@ const Tide = (() => {
           f = falloff(item, d)
         if (!f) continue
         const hit = Math.min(p.hp, damageAt(item, d))
-        if (p !== active()) {
+        if (!allied(p, active())) {
           active().damage += hit
           s.turnDamage += hit
         }
@@ -1043,23 +1113,19 @@ const Tide = (() => {
       }
     }
     function finishIfDecided() {
-      const alive = players.filter((p) => p.hp)
-      if (alive.length > 1) return false
+      if (hasOpposition(players)) return false
+      const survivor = players.find(p => p.hp)
       s.phase = 'end'
-      s.over = alive.length ? alive[0].name + ' wins!' : 'Draw!'
+      if (!survivor) s.over = 'Draw!'
+      else if (survivor.team != null) s.over = 'Team ' + 'ABCDE'[survivor.team] + ' wins!'
+      else s.over = survivor.name + ' wins!'
       return true
     }
-    function nextSeat() {
-      for (let offset = 1; offset < s.players.length; offset++) {
-        const candidate = (s.turn + offset) % s.players.length
-        if (s.players[candidate].hp) return candidate
-      }
-      return -1
-    }
+    const nextSeat = () => followingSeat(s)
     function nextTide() {
       const next = nextSeat()
       if (next < 0 || s.phase === 'tide' || s.phase === 'end') return s.tide
-      if (s.circuit < 4 || (s.circuit === 4 && next > s.turn)) return s.tide
+      if (s.circuit < 4 || (s.circuit === 4 && !endsCircuit(s, next))) return s.tide
       // The highest possible Sprout surface is y=136. It too must flood.
       return Math.max(100, s.tide - 25)
     }
@@ -1083,8 +1149,7 @@ const Tide = (() => {
         }
       }
       const next = nextSeat()
-      if (next < s.turn) s.circuit++
-      s.turn = next
+      takeSeat(s, next)
       s.n++
       s.turnDamage = 0
       s.result = ''
@@ -1107,7 +1172,7 @@ const Tide = (() => {
     // Computer turns go through the same commands as a human turn. Only the
     // candidate throws below run in isolation; no real edits, pickups or sounds.
     let plan
-    const opponents = () => players.filter((q) => q.hp && q !== active())
+    const opponents = () => players.filter((q) => q.hp && !allied(q, active()))
     function headClear(x, y, height) {
       for (let h = 35; h <= height; h++) if (solid(x, y - h)) return false
       return true
@@ -1251,12 +1316,15 @@ const Tide = (() => {
     }
     function evaluate(p, choice) {
       const { item, angle, dir, power } = choice
+      const risksAlly = shot => p.team != null && players.some(q =>
+        q !== p && q.hp && allied(p,q) && damageAt(item, blastDistance(q, shot)) > 0)
       if (item === AIRSTRIKE) {
         let score = -12
         for (const bomb of drops(choice.x)) {
           let result
           do { result = advanceShot(bomb, true) } while (!result)
           if (result === 'out') continue
+          if (risksAlly(bomb)) return { score: 0, risk: 1 }
           for (const q of opponents()) {
             const d = Math.hypot(q.x - bomb.x, q.y - 18 - bomb.y)
             score += Math.min(q.hp, damageAt(item, d)) * (opening() && q.hp < 100 ? -.5 : 1)
@@ -1265,6 +1333,7 @@ const Tide = (() => {
         return { score, risk: 0 }
       }
       if (item === DYNAMITE) {
+        if (risksAlly(choice)) return { score: 0, risk: 1 }
         const score = Math.max(...opponents().map(q =>
           damageAt(item, Math.hypot(q.x - choice.x, q.y - 18 - choice.y))))
         return { score: score - 7, risk: 0 }
@@ -1278,7 +1347,7 @@ const Tide = (() => {
         if (!q.hp) continue
         const d = Math.hypot(q.x - b.x, q.y - 18 - b.y)
         const expected = damageAt(item, d)
-        if (q === p) {
+        if (allied(q, p)) {
           risk += expected
           continue
         }
@@ -1315,7 +1384,10 @@ const Tide = (() => {
         plan.throw = choice
         plan.release = s.age + 0.55
         command('select', choice.item)
-        command('aim', choice.dir, choice.item === SHOTGUN ? choice.angle + botRandom() * 4 - 2 : 0)
+        let angle = choice.item === SHOTGUN ? choice.angle + botRandom() * 4 - 2 : 0
+        if (p.team != null && choice.item === SHOTGUN && evaluate(p, {...choice, angle}).risk)
+          angle = choice.angle
+        command('aim', choice.dir, angle)
         return
       }
       let attempt = onChargeTick({
@@ -1447,6 +1519,6 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, openingMatch, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+  return { make, turnPreview, openingMatch, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide
