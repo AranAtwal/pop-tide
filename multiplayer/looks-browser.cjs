@@ -52,6 +52,21 @@ async function localCheck(page) {
   await page.waitForFunction(()=>panel.open && s.over==='Draw!' && !s.scene,null,{timeout:1500})
   assert(await page.evaluate(()=>$('skip-scene').hidden && $('strike').paused))
   console.log('Local customisation, team override, multi-kill, full handoff, muted finale and draw passed')
+
+  // In a duel the same scene must reach its result without a second
+  // vote, a second elimination or an early scoreboard.
+  await page.click('#setup')
+  await page.selectOption('#count','2')
+  await page.selectOption('#humans','2')
+  await page.click('#play')
+  await sink([0])
+  await page.waitForFunction(()=>s.scene?.drowning && !$('drowning-sound').paused)
+  assert(await page.evaluate(()=>s.scene.final && s.scene.duration===10 && $('strike').paused))
+  await page.waitForFunction(()=>s.scene?.elapsed>=6 && !$('strike').paused)
+  assert(await page.evaluate(()=>$('drowning-sound').paused && !s.over && !panel.open && s.deaths.length===1))
+  await page.waitForFunction(()=>panel.open && s.over && !s.scene)
+  assert(await page.evaluate(()=>s.over===s.players[1].name+' wins!' && $('strike').paused))
+  console.log('Drowning finale, audio transition and automatic result passed')
 }
 
 async function main() {
@@ -134,7 +149,7 @@ async function main() {
         seat:s.scene.victims[0].seat,look:s.scene.victims[0].look,cause:s.scene.victims[0].cause,
         count:s.scene.victims.length,final:s.scene.final,duration:s.scene.duration,turn:s.n,
       }))
-      assert.deepEqual(state,{seat:fallen,look:looks[fallen],cause:'water',count:1,final:false,duration:5,turn:fallen})
+      assert.deepEqual(state,{seat:fallen,look:looks[fallen],cause:'water',count:1,final:false,duration:6,turn:fallen})
     }
     for (const [i,page] of pages.entries()) {
       await page.waitForFunction(i=>myTurn() && s.n===i,i)
@@ -148,6 +163,7 @@ async function main() {
       await page.keyboard.up(key)
       await all(p=>p.waitForFunction(()=>s.phase==='cinema' && !!s.scene))
       await all(checkScene)
+      await all(p=>p.waitForFunction(()=>s.scene?.drowning && !$('drowning-sound').paused && $('strike').paused))
       await pilot.evaluate(()=>{
         send({type:'look',look:{color:0,hat:0,face:0,suit:0}})
         send({type:'pass',round,turn:s.n})
@@ -164,10 +180,13 @@ async function main() {
         return s.scene.elapsed
       })
       await pilot.waitForFunction(()=>s.scene?.skipNeeded===2 && s.scene.skipVotes.length===0)
+      await guest.waitForFunction(()=>$('retry') && $('drowning-sound').paused)
       await guest.click('#retry')
       await guest.waitForFunction(([i,t])=>ready && seat===i && round===1 &&
         !panel.open && s.scene?.elapsed>t,[pages.indexOf(guest),before])
       await all(checkScene)
+      await guest.waitForFunction(()=>s.scene && !$('drowning-sound').paused &&
+        Math.abs($('drowning-sound').currentTime-s.scene.elapsed)<.35)
       await all(p=>p.waitForFunction(()=>s.scene?.skipNeeded===2 && s.scene.skipVotes.length===0))
       await pilot.keyboard.press('Space')
       await pilot.waitForFunction(()=>$('skip-scene').disabled && s.scene?.skipVotes.length===1)
@@ -175,7 +194,7 @@ async function main() {
       await all(p=>p.waitForFunction(i=>s.scene?.skipVotes.length===1 && s.scene.skipVotes[0]===i,fallen))
       assert(await pilot.isDisabled('#skip-scene'))
       await guest.click('#skip-scene')
-      await all(p=>p.waitForFunction(()=>!s.scene && $('skip-scene').hidden && $('strike').paused,null,{timeout:1500}))
+      await all(p=>p.waitForFunction(()=>!s.scene && $('skip-scene').hidden && $('strike').paused && $('drowning-sound').paused,null,{timeout:1500}))
       console.log('Shared clip, reconnect, stale and duplicate skips, and two-of-three vote passed')
     }
 

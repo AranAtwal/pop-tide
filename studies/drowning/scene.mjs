@@ -3,12 +3,12 @@ import {mochi,cap,floatie,ball,group} from './cast.mjs'
 import {bay} from './bay.mjs'
 import {flexPose} from './flex.mjs'
 
-// Two five-second cuts share the setup. Poses depend only on the timecode.
+// Offline cuts and the game share the same time-based poses.
 const {PI,sin,cos,max,min}=Math
 const clamp=x=>max(0,min(x,1))
 const mix=(a,b,t)=>a+(b-a)*t
-export function stage(canvas,showOff=false) {
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
+export function stage(canvas,showOff=false,live) {
+  const renderer=live?.renderer ?? new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(33,16/9,.1,75)
   scene.background=new T.Color(0x240f4b)
   const sea=bay(scene)
@@ -20,7 +20,9 @@ export function stage(canvas,showOff=false) {
   }
   const hero=mochi(scene),hat=cap(scene),ducks=[floatie(scene),floatie(scene)]
   const {body,arms,eyes,ants,mouth,smile}=hero
+  const updateLook=live?.dress(hero,hat)
   const flex=showOff && flexPose(scene,hero,ducks)
+  live?.prepare(scene,hero)
   const drops=[]
   function spray(x,z,start,count,height,speed) {
     for(let i=0;i<count;i++){
@@ -136,6 +138,7 @@ export function stage(canvas,showOff=false) {
     camera.lookAt(0,1.025-.13*snug-.12*face-.41*end,.18*end)
     camera.rotateZ(-.045*snug+.043*face+.017*sin(54*t)*beat(2.9,3,3.25))
     if(flex)flex(time,camera,hat,sparkle)
+    updateLook?.(time)
     sea(t,ducks.map(d=>d.root))
     renderer.render(scene,camera)
   }

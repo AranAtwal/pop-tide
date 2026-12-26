@@ -114,6 +114,13 @@ function effects(ending){
   // Leave one AAC packet of headroom so the video sets the end time.
   return Buffer.from(stereo.buffer,0,(Math.floor(rate*duration/1024)-1)*1024*2*4)
 }
+if(process.argv.includes('--game')){
+  execFileSync(ffmpeg,['-loglevel','error','-y','-f','f32le','-ar',String(rate),'-ac','2','-i','-',
+    '-ar','24000','-ac','2','assets/empty-hat.wav'],{input:effects('flex')})
+  // Static pose when the device cannot create a WebGL2 context.
+  require('node:fs').copyFileSync(path.join(out,'flex-132.jpg'),'assets/empty-hat.jpg')
+  return
+}
 const files={hat:'finders-keepers.mp4',bob:'the-empty-hat.mp4',flex:'the-empty-hat-flex.mp4'}
 for (const cut of process.argv.includes('--flex')?['flex']:['hat','bob']) {
   const name=path.join(out,files[cut])

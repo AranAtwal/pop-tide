@@ -386,7 +386,48 @@ night.cinema = (() => {
       if(kit)night.teams.mark(g,v.team,left+67,796,1.7)
     }
   }
-  function draw(g,scene,reduced){
+  // A compact credit keeps the face, both valves and the floating hat clear.
+  function drowning(g,victim,seconds,reduced){
+    const kit=night.teams.kits[victim.team]
+    const swatch=kit?.swatch ?? ((victim.look?.color || victim.seat+1)-1)
+    const pose=window.EmptyHat?.pose({...victim,swatch},reduced?2.5:seconds)
+    const still=document.getElementById('drowning-still')
+    if(pose || still.naturalWidth)g.drawImage(pose||still,0,0,1600,900)
+    else {
+      g.fillStyle=ink
+      g.fillRect(0,0,1600,900)
+    }
+    g.fillStyle=gradient(g,754,146,[[0,'#10053100'],[.56,'#100531da'],[1,'#080426']])
+    g.fillRect(0,754,1600,146)
+    g.font='46px Pop, sans-serif'
+    const width=min(430,g.measureText(victim.name).width)
+    const left=800-(width+281)/2
+    night.modelAt(g,left+39,854,2.12,victim.seat,victim.team,victim.look,0)
+    if(kit)night.teams.mark(g,victim.team,left+64,866,1.65)
+    g.textAlign='left'
+    g.fillStyle=kit?.ink||night.shades[swatch][0]
+    g.fillText(victim.name,left+88,861,width)
+    g.font='33px Pop, sans-serif'
+    g.fillStyle=gold
+    g.fillText('ELIMINATED',left+104+width,859)
+  }
+  function result(g,winner,elapsed,reduced){
+    const t=reduced?1:unit(elapsed/.42)
+    const name=winner.team==null?winner.name:night.teams.label(winner.team)
+    g.save()
+    g.fillStyle=gradient(g,0,470,[[0,'#100531bb'],[1,'#10053100']])
+    g.fillRect(0,0,1600,470)
+    if(!reduced){
+      fireworks(g,219,192,(elapsed-.18)/1.45,348)
+      fireworks(g,1380,160,(elapsed-.6)/1.64,832)
+      fireworks(g,421,110,(elapsed-1.85)/1.34,672)
+      fireworks(g,1210,144,(elapsed-2.46)/1.43,645)
+    }
+    g.translate(0,-171)
+    caption(g,name+' wins!',.75*(1-pow(1-t,3)+.18*sin(PI*t)),true)
+    g.restore()
+  }
+  function draw(g,scene,reduced,players){
     const {victims,final}=scene
     const t=reduced ? .64 : unit(scene.elapsed/scene.duration)
     const cause=victims[0].cause
@@ -394,6 +435,15 @@ night.cinema = (() => {
     g.clearRect(0,0,1600,900)
     g.imageSmoothingEnabled=true
     g.lineJoin='round'
+    if(scene.drowning){
+      drowning(g,victims[0],scene.elapsed,reduced)
+      if(final && scene.elapsed>=Tide.sceneSeconds.water){
+        const winner=players.find(p=>p.hp)
+        if(winner)result(g,winner,scene.elapsed-Tide.sceneSeconds.water,reduced)
+      }
+      g.restore()
+      return
+    }
     action(g,t,cause,final)
     if(t>.4){
       const bounce=unit((t-.4)*6)

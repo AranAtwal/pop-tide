@@ -26,6 +26,7 @@ test('Two simultaneous eliminations share one seven-second scene before a full s
   assert.deepEqual(s.scene.victims.map(v=>[v.seat,v.cause,v.look]),[[1,'water',look],[2,'water',look]])
   assert.equal(s.scene.final,false)
   assert.equal(s.scene.duration,7)
+  assert.equal(s.scene.drowning,false)
   const frozen=structuredClone([s.players,s.crates,s.turn,s.n,s.tide,s.clock])
   for (const type of ['move','pass','ghostDrop','fire','jump'])g.command(type,1)
   for(let i=0;i<7*120-1;i++)g.tick()
@@ -38,7 +39,7 @@ test('Two simultaneous eliminations share one seven-second scene before a full s
   assert.ok(s.ghost && !s.scene)
 })
 
-test('A single elimination lasts five seconds and skips cannot carry into a later scene',()=>{
+test('A single drowning lasts six seconds and skips cannot carry into a later scene',()=>{
   const g=match(4),{s}=g
   function lose(i) {
     Object.assign(s.players[i],{y:s.tide+25,ground:false})
@@ -47,8 +48,9 @@ test('A single elimination lasts five seconds and skips cannot carry into a late
   }
   g.skipScene()
   lose(1)
-  assert.equal(s.scene.duration,5)
-  for(let i=0;i<599;i++)g.tick()
+  assert.equal(s.scene.duration,6)
+  assert.equal(s.scene.drowning,true)
+  for(let i=0;i<6*120-1;i++)g.tick()
   assert.ok(s.scene)
   g.tick()
   assert.deepEqual([s.scene,s.turn,s.clock],[null,2,35])
@@ -69,6 +71,17 @@ test('A single elimination lasts five seconds and skips cannot carry into a late
   g.skipScene()
   g.tick()
   assert.deepEqual([s.scene,s.over,s.n],[null,'Pip wins!',2])
+})
+
+test('Duel drownings include the six-second gag and four seconds for the winner',()=>{
+  const g=match(2),{s}=g
+  Object.assign(s.players[0],{y:s.tide+25,ground:false})
+  until(g,s=>s.scene)
+  assert.deepEqual([s.scene.drowning,s.scene.final,s.scene.duration],[true,true,10])
+  for(let i=0;i<10*120-1;i++)g.tick()
+  assert.ok(!s.over && s.scene)
+  g.tick()
+  assert.deepEqual([s.over,s.scene,s.ghost],['Mochi wins!',null,null])
 })
 
 test('Cutscenes off retains eliminations, ghost choice and results without a cinema delay',()=>{
@@ -104,6 +117,7 @@ test('A lethal slash plays a ten-second finale before the result, preserving tea
   g.command('aim',1,0)
   g.command('fire')
   until(g,s=>s.scene)
+  assert.equal(s.scene.drowning,false)
   const v=s.scene.victims[0]
   assert.deepEqual([s.scene.final,s.scene.duration,v.seat,v.cause,v.team,v.look],[true,10,1,'slash',1,look])
   for(let i=0;i<10*120-1;i++)g.tick()

@@ -124,7 +124,7 @@ const Tide = (() => {
       rules.nearby === i || rules.gold.includes(i) || (rules.every && rules.bundle.includes(i)))
   }
   const ghostSeconds = 8
-  const sceneSeconds = {single:5,multi:7,final:10}
+  const sceneSeconds = {single:5,water:6,multi:7,final:10}
   function auroraGround(seed) {
     const {width,height}=dimensions(AURORA)
     const mask=new Uint8Array(width*height), heights=[]
@@ -1374,8 +1374,10 @@ const Tide = (() => {
       if (rules.cutscenes && s.deaths.length>shown) {
         const final = !hasOpposition(players)
         const victims = s.deaths.slice(shown)
-        const duration = final ? sceneSeconds.final : victims.length>1 ? sceneSeconds.multi : sceneSeconds.single
-        s.scene = {victims,final,elapsed:0,duration}
+        const drowning = victims.length===1 && victims[0].cause==='water'
+        const duration = final ? sceneSeconds.final : victims.length>1 ? sceneSeconds.multi :
+          drowning ? sceneSeconds.water : sceneSeconds.single
+        s.scene = {victims,final,drowning,elapsed:0,duration}
         shown = s.deaths.length
         s.phase = 'cinema'
         return

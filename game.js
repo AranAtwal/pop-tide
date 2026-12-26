@@ -654,6 +654,7 @@ function connect() {
   }
   ws.onclose = () => {
     if (socket !== ws) return
+    window.stopSceneAudio?.()
     round = -1
     seat = -1
     dialog(

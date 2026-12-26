@@ -1098,26 +1098,27 @@
       if(online)lastSerial=s.serial
     }
   }
-  const sting=$('strike'), skip=$('skip-scene')
+  const sting=$('strike'), splash=$('drowning-sound'), skip=$('skip-scene')
   skip.onclick=()=>{
     if (!s.scene || skip.hidden || panel.open) return
     if (!online) game.skipScene()
     else if (ready) send({type:'skipScene',round,turn:s.n})
   }
-  let playing=false
-  function stopSting(){
-    sting.pause()
-    playing=false
+  let playing=null
+  function stopCue(){
+    playing?.pause()
+    playing=null
   }
+  window.stopSceneAudio=stopCue
   // Local dialogs freeze the simulation. Room menus keep running.
   panel.addEventListener('beforetoggle',e=>{
-    if(e.newState==='open' && (!online || !ready))stopSting()
+    if(e.newState==='open' && (!online || !ready))stopCue()
   })
   // Use the simulation clock, including when a client reconnects mid-scene.
   function showScene(scene) {
     if (!scene) {
       if (!skip.hidden) skip.hidden=true
-      if (playing) stopSting()
+      if (playing) stopCue()
       return false
     }
     if (skip.hidden) {
@@ -1134,20 +1135,24 @@
       if (skip.disabled!==voted) skip.disabled=voted
       if (!reduced) skip.style.setProperty('--left',100*(1-scene.elapsed/scene.duration)+'%')
     }
-    // The four-second cue hits at 1.6s. Line it up with the impact at
-    // 40% of the clip, even after a pause or a mid-scene reconnect.
-    const cueTime=scene.elapsed-(scene.duration*.4-1.6)
-    if (cueTime>=0 && cueTime<4) {
-      sting.volume=muted?0:.38*lastVolume/100
+    // The drowning gag has its own effects. In a duel the result gets
+    // the last four seconds. Bowling still lines its impact up at 40%.
+    const inWater=scene.drowning && scene.elapsed<Tide.sceneSeconds.water
+    const audio=inWater?splash:sting
+    const cueStart=scene.drowning ? (inWater?0:Tide.sceneSeconds.water) : scene.duration*.4-1.6
+    const cueTime=scene.elapsed-cueStart
+    if (playing && playing!==audio) stopCue()
+    if (cueTime>=0 && cueTime<(inWater?Tide.sceneSeconds.water:4)) {
+      audio.volume=muted?0:(inWater ? .67 : .38)*lastVolume/100
       if (!playing) {
-        playing=true
-        sting.currentTime=cueTime
-        sting.play().catch(()=>{})
-      } else if (Math.abs(sting.currentTime-cueTime)>.25) {
-        sting.currentTime=cueTime
+        playing=audio
+        audio.currentTime=cueTime
+        audio.play().catch(()=>{})
+      } else if (Math.abs(audio.currentTime-cueTime)>.25) {
+        audio.currentTime=cueTime
       }
-    } else if (playing) stopSting()
-    night.cinema.draw(ctx,scene,reduced)
+    } else if (playing) stopCue()
+    night.cinema.draw(ctx,scene,reduced,s.players)
     return true
   }
   window.paintGame=function(t,d){

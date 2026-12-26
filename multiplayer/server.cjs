@@ -8,6 +8,9 @@ const rooms = new Map()
 const site = path.join(__dirname, '../_site')
 const files = new Set(fs.readdirSync(site, {recursive:true, withFileTypes:true})
   .filter(f => f.isFile()).map(f => path.relative(site, path.join(f.parentPath,f.name)).split(path.sep).join('/')))
+// Browsers need a seekable response to rejoin a cutscene partway through its cue.
+const waveSizes = new Map([...files].filter(name=>name.endsWith('.wav'))
+  .map(name=>[name,fs.statSync(path.join(site,name)).size]))
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0]
   if (url === '/health') return res.writeHead(200).end('ok')
@@ -19,9 +22,26 @@ const server = http.createServer((req, res) => {
     js: 'text/javascript',
     woff2: 'font/woff2',
     wav: 'audio/wav',
+    jpg: 'image/jpeg',
   }
-  res.writeHead(200, { 'Content-Type': type[path.extname(name).slice(1)], 'Cache-Control': 'no-cache' })
-  fs.createReadStream(path.join(site, name))
+  const headers = { 'Content-Type': type[path.extname(name).slice(1)], 'Cache-Control': 'no-cache' }
+  const size = waveSizes.get(name)
+  let range
+  if (size) {
+    headers['Accept-Ranges'] = 'bytes'
+    headers['Content-Length'] = size
+    const match = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range)
+    if (match && req.method==='GET') {
+      const start = Number(match[1])
+      const end = match[2] ? Math.min(size-1,Number(match[2])) : size-1
+      if (start>end) return res.writeHead(416,{'Content-Range':'bytes */'+size}).end()
+      headers['Content-Range'] = 'bytes '+start+'-'+end+'/'+size
+      headers['Content-Length'] = end-start+1
+      range = {start,end}
+    }
+  }
+  res.writeHead(range ? 206 : 200, headers)
+  fs.createReadStream(path.join(site, name),range)
     .on('error', () => res.destroy())
     .pipe(res)
 })
