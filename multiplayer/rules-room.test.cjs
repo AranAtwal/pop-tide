@@ -40,7 +40,7 @@ async function localRooms(t) {
 }
 
 const custom = {
-  version: Tide.defaultRules.version, ghosts: false, ammo: [0, 6, 1, 2, -1, 1, 0, 0, 0, 2, 1],
+  ...Tide.defaultRules, ghosts: false, cutscenes: false, ammo: [0, 6, 1, 2, -1, 1, 0, 0, 0, 2, 1],
   nearby: -1, gold: [], every: 0, health: false, bundle: [],
 }
 
@@ -88,6 +88,7 @@ test('host rules survive votes, host transfers, reconnects and restarts', { time
   a.send({ ...edit, rules: { ...custom, gold: [4] } }) // Already unlimited.
   a.send({ ...edit, rules: { ...custom, every: 2 } }) // Empty resupply.
   a.send({ ...edit, rules: { ...custom, ghosts: 'false' } })
+  a.send({ ...edit, rules: { ...custom, cutscenes: 'false' } })
   a.send({ ...edit, time: 0 })
   a.send({ type: 'vote', id: ballot, map: 2 })
   for (const client of [a, b]) {

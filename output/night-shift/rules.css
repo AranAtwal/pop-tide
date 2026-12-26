@@ -68,8 +68,10 @@
   display:grid;justify-content:stretch;
   font:20px Pop;color:var(--paper);margin:16px 0 0;gap:6px
 }
-#rulebook aside .ghost-option{grid-template-columns:auto 1fr;align-items:center}
+#rulebook aside .match-option{grid-template-columns:auto 1fr;align-items:center}
 #rulebook #ghosts{accent-color:#c6a2ff}
+#rulebook #cutscenes{accent-color:#75efd7}
+#rulebook #cutscenes:disabled:checked{background:#75efd7}
 #rulebook #ghosts:disabled:checked{background:#c6a2ff}
 #rulebook aside label:first-child{margin-top:0}
 #rulebook .hp{justify-content:flex-start;margin-top:11px;gap:8px}

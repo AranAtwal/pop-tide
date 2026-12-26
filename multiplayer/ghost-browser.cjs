@@ -59,6 +59,7 @@ async function main(enabled) {
         // fall on a survivor after the handoff and change their ammunition.
         await page.click('#show-rules')
         await page.selectOption('#every','0')
+        await page.uncheck('#cutscenes')
         assert(await page.isChecked('#ghosts'))
         if (!enabled) await page.uncheck('#ghosts')
         await page.click('#apply-rules')
@@ -71,6 +72,12 @@ async function main(enabled) {
     const host = pages[0]
     await host.click('#begin')
     await all(p=>p.waitForFunction(()=>ready && round===1 && s.map===2 && !game.rules.every && !panel.open))
+
+    await all(p=>p.evaluate(()=>{
+      window.clips=0
+      const draw=night.cinema.draw
+      night.cinema.draw=(...args)=>{window.clips++;draw(...args)}
+    }))
 
     // Hollow Hills has two outer and two inner spawn points. Three seats
     // guarantee at least one walkable route to the sea on either shore.
@@ -88,9 +95,13 @@ async function main(enabled) {
       await page.waitForFunction(()=>!s.players[seat].hp)
       await page.keyboard.up(key)
     }
+    await all(async p=>{
+      await p.waitForFunction(()=>s.n===3 || s.ghost || s.scene)
+      assert.deepEqual(await p.evaluate(()=>[game.rules.cutscenes,s.scene,window.clips,
+        $('strike').played.length,s.deaths.length]),[false,null,0,0,1])
+    })
     if (!enabled) {
       await all(async p=>{
-        await p.waitForFunction(()=>s.n===3 || s.ghost)
         const summary=await p.evaluate(()=>[game.rules.ghosts,s.phase,s.circuit,s.turn,s.events.some(e=>e.k==='ghost')])
         assert.deepEqual(summary,[false,'aim',2,fallen===0?1:0,false])
         assert(await p.isHidden('#delivery'))

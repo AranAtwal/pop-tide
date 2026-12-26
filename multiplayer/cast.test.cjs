@@ -37,6 +37,30 @@ test('Two simultaneous eliminations share one two-second scene before a full sur
   assert.ok(s.ghost && !s.scene)
 })
 
+test('Cutscenes off retains eliminations, ghost choice and results without a cinema delay',()=>{
+  for (const ghosts of [true,false]) {
+    const g=match(4,{rules:{...Tide.defaultRules,cutscenes:false,ghosts}}),{s}=g
+    const sink=seats=>{
+      for(const i of seats)Object.assign(s.players[i],{y:s.tide+25,ground:false})
+      g.command('pass')
+      const turn=s.n
+      until(g,s=>s.n!==turn || s.scene || s.ghost || s.over,60)
+      assert.equal(s.scene,null)
+    }
+    sink([1,2])
+    assert.deepEqual(s.deaths.map(v=>[v.seat,v.cause]),[[1,'water'],[2,'water']])
+    assert.deepEqual([s.turn,s.clock],[3,35])
+    g.command('pass')
+    until(g,s=>s.n===2 || s.ghost || s.scene)
+    assert.equal(!!s.ghost,ghosts)
+    if (ghosts) g.command('ghostPass')
+    assert.deepEqual([s.turn,s.clock,s.circuit],[0,35,2])
+    sink([3])
+    assert.equal(s.over,'Pip wins!')
+    assert.equal(s.deaths.length,3)
+  }
+})
+
 test('A lethal slash plays a four-second finale before the result, preserving team and look',()=>{
   const g=match(2,{teamCount:2,teams:[0,1]}),{s}=g
   g.mask.fill(0)

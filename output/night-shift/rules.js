@@ -20,10 +20,11 @@ night.rules = (() => {
         if (!r.health && !r.bundle.length) r.every = 0
       }
       // Keep prior equipment and supply choices. New items start off.
-      const slots = {1:[7,8], 2:[8], 3:[9], 4:[10], 5:[11]}
+      const slots = {1:[7,8], 2:[8], 3:[9], 4:[10], 5:[11], 6:[11]}
       if (slots[version]?.includes(r.ammo.length)) {
         while (r.ammo.length < items.length) r.ammo.push(0)
-        r.ghosts = Tide.defaultRules.ghosts
+        if (version<6) r.ghosts = Tide.defaultRules.ghosts
+        r.cutscenes = Tide.defaultRules.cutscenes
         r.version = Tide.defaultRules.version
       }
     }
@@ -32,7 +33,7 @@ night.rules = (() => {
   }
   const times = [20, 35, 60]
   const single = item => ({
-    version: Tide.defaultRules.version, ghosts: Tide.defaultRules.ghosts,
+    ...Tide.defaultRules,
     ammo: items.map((_, i) => i === item ? -1 : 0),
     nearby: -1, gold: [], every: 0, health: false, bundle: [],
   })
@@ -78,8 +79,10 @@ night.rules = (() => {
         '<div class="gear-row columns"><span>Equipment</span><span>Start with</span><span>Gold</span><span>Winged</span></div>' +
         rows + '<p id="gear-tip"></p></section>' +
       '<aside>' + field('rule-time','Turn length',times.map(t=>[t,t+' seconds']),draft.time) +
-        '<label class="ghost-option"><input type="checkbox" id="ghosts" aria-describedby="ghost-info">Ghost deliveries</label>' +
+        '<label class="match-option"><input type="checkbox" id="ghosts" aria-describedby="ghost-info">Ghost deliveries</label>' +
         '<p id="ghost-info"></p>' +
+        '<label class="match-option"><input type="checkbox" id="cutscenes" aria-describedby="scene-info">Elimination cutscenes</label>' +
+        '<p id="scene-info"></p>' +
         field('nearby','Crate near each player',[[-1,'None'],...items.map(([name],i)=>[i,name])],draft.rules.nearby) +
         '<h2>Gold crates</h2><p id="gold-info"></p>' +
         field('every','Winged drops',frequency,draft.rules.every) +
@@ -107,6 +110,10 @@ night.rules = (() => {
       $('drop-info').textContent = r.every ?
         'First drop after turn 1. Each carries all marked items. One drop on the map at a time.' :
         'Off. No winged drops.'
+      $('cutscenes').checked = r.cutscenes
+      $('scene-info').textContent = r.cutscenes ?
+        'Play one 2-second clip after eliminations, or 4 seconds for the finale.' :
+        'Off. Keep the action on the battlefield.'
       $('ghosts').checked = r.ghosts
       $('ghost-info').textContent = !r.ghosts ? 'Off. Skip the delivery between rounds.' :
         Tide.ghostPool(r).length ?
@@ -173,6 +180,7 @@ night.rules = (() => {
         if (r.every && !r.health && !r.bundle.length) r.health = true
         update()
       }
+      $('cutscenes').onchange = e => { draft.rules.cutscenes = e.target.checked; update() }
       $('ghosts').onchange = e => { draft.rules.ghosts = e.target.checked; update() }
       $('health').onchange = e => { draft.rules.health = e.target.checked; update() }
       $('apply-rules').onclick = () => {
