@@ -23,9 +23,14 @@ function swing(game,angle=25,ticks=188,dir=1) {
 
 function finish(game) {
   let peak = 500
-  for (let i=0;i<1400 && !game.s.n && !game.s.over;i++) {
+  for (let i=0;i<1400 && !game.s.n && !game.s.over && !game.s.scene;i++) {
     game.tick()
     peak = Math.min(peak,game.s.players[1].y)
+  }
+  // Keep the physics deadline independent of the subsequent knockout clip.
+  if (game.s.scene) {
+    const ticks=game.s.scene.duration/Tide.dt
+    for (let i=0;i<ticks && game.s.scene;i++) game.tick()
   }
   assert.ok(game.s.n || game.s.over,'Failed to settle the swing')
   return peak

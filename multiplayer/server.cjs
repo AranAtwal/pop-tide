@@ -152,6 +152,14 @@ function info(r) {
   )
 }
 function broadcast(r) {
+  // Seats are fixed for the match. Recount connected voters on each
+  // shared frame so a disconnect cannot leave an unreachable threshold.
+  const scene = r.match.s.scene
+  if (scene) {
+    scene.skipVotes ??= []
+    scene.skipNeeded = Math.floor(r.members.filter(m=>m.client).length/2)+1
+    if (scene.skipVotes.length>=scene.skipNeeded) r.match.skipScene()
+  }
   const str = JSON.stringify({ kind: 'state', state: r.match.s, round: r.round })
   for (const m of r.members)
     if (m.client?.readyState === 1 && m.client.bufferedAmount < 65536) m.client.send(str)
@@ -306,8 +314,17 @@ ws.on('connection', (client, req) => {
       broadcast(r)
       return
     }
-    if (!r.match || r.match.s.scene || msg.round !== r.round ||
-        msg.turn !== r.match.s.n || !valid(msg)) return
+    if (!r.match || msg.round !== r.round || msg.turn !== r.match.s.n) return
+    const scene = r.match.s.scene
+    if (scene) {
+      if (msg.type==='skipScene') {
+        const voter = r.members.indexOf(m)
+        scene.skipVotes ??= []
+        if (!scene.skipVotes.includes(voter)) scene.skipVotes.push(voter)
+      }
+      return
+    }
+    if (!valid(msg)) return
     const {ghost,turn} = r.match.s
     if (r.members[ghost?.seat ?? turn] !== m || !!ghost !== msg.type.startsWith('ghost')) return
     if (msg.type === 'practice') r.match.s.practice = msg.a
@@ -322,6 +339,9 @@ ws.on('connection', (client, req) => {
       // A refresh can reclaim its assignment without reserving a seat or ballot.
       r.departed.set(m.secret, { memberId: m.memberId, team: m.team, name: m.name, look: m.look })
       if (r.departed.size > 6) r.departed.delete(r.departed.keys().next().value)
+    } else if (r.match.s.scene) {
+      const scene = r.match.s.scene
+      scene.skipVotes = (scene.skipVotes || []).filter(i=>r.members[i]!==m)
     } else if (r.match.s.ghost) {
       if (r.members[r.match.s.ghost.seat] === m) r.match.command('ghostMove', 0)
     } else if (r.members[r.match.s.turn] === m) {

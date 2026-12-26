@@ -112,7 +112,7 @@ night.rules = (() => {
         'Off. No winged drops.'
       $('cutscenes').checked = r.cutscenes
       $('scene-info').textContent = r.cutscenes ?
-        'Play one 2-second clip after eliminations, or 4 seconds for the finale.' :
+        `Skippable. ${Tide.sceneSeconds.single}s for one elimination, ${Tide.sceneSeconds.multi}s for several, ${Tide.sceneSeconds.final}s for the finale.` :
         'Off. Keep the action on the battlefield.'
       $('ghosts').checked = r.ghosts
       $('ghost-info').textContent = !r.ghosts ? 'Off. Skip the delivery between rounds.' :

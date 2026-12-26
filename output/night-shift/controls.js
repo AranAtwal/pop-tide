@@ -129,6 +129,13 @@
   window.onkeydown = e => {
     if (panel.open || e.ctrlKey || e.altKey || e.metaKey) return
     const key = e.code
+    // A network snapshot can end the clip just before the next paint.
+    if ((key==='Space' || key==='Enter') && (s.scene || !$('skip-scene').hidden)) {
+      if (e.target.closest?.('nav')) return
+      e.preventDefault()
+      if (!e.repeat && (key==='Space' || e.target===$('skip-scene'))) $('skip-scene').click()
+      return
+    }
     if (night.delivery.key(e,true)) return
     const jump = jumpKeys[key]
     if (jump || key.startsWith('Arrow')) e.preventDefault()
@@ -157,6 +164,11 @@
     // The shared client fires on Space release. Here Space only jumps.
     if (e.code !== 'Space') previousUp(e)
   }
+  // A dialog restores its opener's focus on close. A pointer click on
+  // Match should return Space to the game, while Tab keeps native controls.
+  document.querySelector('nav').addEventListener('click', e => {
+    if (e.detail) e.target.closest('button')?.blur()
+  }, true)
   document.querySelector('main').addEventListener('click', e => {
     if (!panel.open && e.detail) e.target.closest('button')?.blur()
   })
@@ -177,6 +189,7 @@
       <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Tap for a short shot. Hold left click to cycle power up and down. Release to fire on either pass. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
       <p>Rockets follow the wind and explode on contact. Grenades bounce for three seconds. You can move for up to two seconds after firing.</p>
       <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either.</p>
+      <p><strong>Elimination cutscenes</strong> &nbsp; Click Skip or press Space during a clip. In a private room, a majority of connected players must vote to skip. Everyone returns together.</p>
       <p><strong>Ghost deliveries</strong> &nbsp; Between rounds, one eliminated player has ${Tide.ghostSeconds} seconds to send a gift. Pick an item with 1–3, fly with A/D or the arrow keys, then click or press Space to drop. The dotted line shows wind drift. Water swallows the parcel. P skips. Anyone can collect the purple case. Press G before the opening shot on Coral Keys to practise.</p>
       <p><strong>Supplies</strong> &nbsp; Walk over a crate to collect it. Teal and gold crates give one use of the item shown. Winged drops can carry health and several items. Hover to see the contents. Match rules set the starting ammo and supplies for everyone.</p>
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>

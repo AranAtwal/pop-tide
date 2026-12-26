@@ -1098,7 +1098,12 @@
       if(online)lastSerial=s.serial
     }
   }
-  const sting=$('strike')
+  const sting=$('strike'), skip=$('skip-scene')
+  skip.onclick=()=>{
+    if (!s.scene || skip.hidden || panel.open) return
+    if (!online) game.skipScene()
+    else if (ready) send({type:'skipScene',round,turn:s.n})
+  }
   let playing=false
   function stopSting(){
     sting.pause()
@@ -1111,21 +1116,37 @@
   // Use the simulation clock, including when a client reconnects mid-scene.
   function showScene(scene) {
     if (!scene) {
+      if (!skip.hidden) skip.hidden=true
       if (playing) stopSting()
       return false
     }
-    const rate=scene.final?1:1.45
-    sting.volume=muted?0:.38*lastVolume/100*Math.min(1,(scene.duration-scene.elapsed)*4)
-    if (!playing) {
-      playing=true
+    if (skip.hidden) {
       $('review').hidden=true
       main.classList.add('fired')
-      sting.playbackRate=rate
-      sting.currentTime=scene.elapsed*rate
-      sting.play().catch(()=>{})
-    } else if (Math.abs(sting.currentTime-scene.elapsed*rate)>.25) {
-      sting.currentTime=scene.elapsed*rate
     }
+    // Older room servers still control playback but do not accept votes.
+    const canSkip=!online || Array.isArray(scene.skipVotes)
+    if (skip.hidden===canSkip) skip.hidden=!canSkip
+    if (canSkip) {
+      const voted=online && scene.skipVotes.includes(seat)
+      const label=online ? (voted?'Voted':'Vote to skip')+'  '+scene.skipVotes.length+'/'+scene.skipNeeded : 'Skip'
+      if (skip.firstChild.textContent!==label) skip.firstChild.textContent=label
+      if (skip.disabled!==voted) skip.disabled=voted
+      if (!reduced) skip.style.setProperty('--left',100*(1-scene.elapsed/scene.duration)+'%')
+    }
+    // The four-second cue hits at 1.6s. Line it up with the impact at
+    // 40% of the clip, even after a pause or a mid-scene reconnect.
+    const cueTime=scene.elapsed-(scene.duration*.4-1.6)
+    if (cueTime>=0 && cueTime<4) {
+      sting.volume=muted?0:.38*lastVolume/100
+      if (!playing) {
+        playing=true
+        sting.currentTime=cueTime
+        sting.play().catch(()=>{})
+      } else if (Math.abs(sting.currentTime-cueTime)>.25) {
+        sting.currentTime=cueTime
+      }
+    } else if (playing) stopSting()
     night.cinema.draw(ctx,scene,reduced)
     return true
   }

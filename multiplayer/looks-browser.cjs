@@ -32,8 +32,12 @@ async function localCheck(page) {
   },ids)
   await sink([0,1])
   await page.waitForFunction(()=>s.scene?.victims.length===2)
-  assert.equal(await page.evaluate(()=>s.scene.final),false)
-  await page.waitForFunction(()=>!s.scene && s.turn===2)
+  assert.deepEqual(await page.evaluate(()=>[s.scene.final,s.scene.duration]),[false,7])
+  await page.waitForFunction(()=>!$('strike').paused)
+  await page.keyboard.down('Space')
+  await page.waitForFunction(()=>!s.scene && s.turn===2,null,{timeout:1500})
+  await page.keyboard.up('Space')
+  assert(await page.evaluate(()=>$('skip-scene').hidden && $('strike').paused && s.stamina===Tide.maxStamina))
   await sink([2,3,4,5])
   await page.waitForFunction(()=>s.scene?.victims.length===4 && s.scene.final)
   await page.waitForFunction(()=>!$('strike').paused)
@@ -43,7 +47,10 @@ async function localCheck(page) {
   await page.waitForFunction(()=>!$('strike').paused)
   await page.click('#audio')
   await page.waitForFunction(()=>$('strike').volume===0)
-  await page.waitForFunction(()=>panel.open && s.over==='Draw!' && !s.scene)
+  assert.equal(await page.evaluate(()=>s.scene.duration),10)
+  await page.click('#skip-scene')
+  await page.waitForFunction(()=>panel.open && s.over==='Draw!' && !s.scene,null,{timeout:1500})
+  assert(await page.evaluate(()=>$('skip-scene').hidden && $('strike').paused))
   console.log('Local customisation, team override, multi-kill, full handoff, muted finale and draw passed')
 }
 
@@ -127,7 +134,7 @@ async function main() {
         seat:s.scene.victims[0].seat,look:s.scene.victims[0].look,cause:s.scene.victims[0].cause,
         count:s.scene.victims.length,final:s.scene.final,duration:s.scene.duration,turn:s.n,
       }))
-      assert.deepEqual(state,{seat:fallen,look:looks[fallen],cause:'water',count:1,final:false,duration:2,turn:fallen})
+      assert.deepEqual(state,{seat:fallen,look:looks[fallen],cause:'water',count:1,final:false,duration:5,turn:fallen})
     }
     for (const [i,page] of pages.entries()) {
       await page.waitForFunction(i=>myTurn() && s.n===i,i)
@@ -144,18 +151,32 @@ async function main() {
       await pilot.evaluate(()=>{
         send({type:'look',look:{color:0,hat:0,face:0,suit:0}})
         send({type:'pass',round,turn:s.n})
+        send({type:'skipScene',round:round-1,turn:s.n})
+        send({type:'skipScene',round,turn:s.n-1})
       })
+      // Dropping out removes a vote. Two remaining players still need both votes.
+      await guest.click('#skip-scene')
+      await all(p=>p.waitForFunction(i=>s.scene?.skipVotes.length===1 && s.scene.skipVotes[0]===i,pages.indexOf(guest)))
       // Use the in-game reconnect flow to avoid reloading assets during
-      // the two-second clip. The server's timeline must keep moving.
+      // the clip. The server's timeline must keep moving.
       const before = await guest.evaluate(()=>{
         socket.close()
         return s.scene.elapsed
       })
+      await pilot.waitForFunction(()=>s.scene?.skipNeeded===2 && s.scene.skipVotes.length===0)
       await guest.click('#retry')
       await guest.waitForFunction(([i,t])=>ready && seat===i && round===1 &&
         !panel.open && s.scene?.elapsed>t,[pages.indexOf(guest),before])
       await all(checkScene)
-      console.log('Shared water elimination and reconnect during the clip passed')
+      await all(p=>p.waitForFunction(()=>s.scene?.skipNeeded===2 && s.scene.skipVotes.length===0))
+      await pilot.keyboard.press('Space')
+      await pilot.waitForFunction(()=>$('skip-scene').disabled && s.scene?.skipVotes.length===1)
+      await pilot.evaluate(()=>send({type:'skipScene',round,turn:s.n}))
+      await all(p=>p.waitForFunction(i=>s.scene?.skipVotes.length===1 && s.scene.skipVotes[0]===i,fallen))
+      assert(await pilot.isDisabled('#skip-scene'))
+      await guest.click('#skip-scene')
+      await all(p=>p.waitForFunction(()=>!s.scene && $('skip-scene').hidden && $('strike').paused,null,{timeout:1500}))
+      console.log('Shared clip, reconnect, stale and duplicate skips, and two-of-three vote passed')
     }
 
     await all(p=>p.waitForFunction(i=>!s.scene && s.ghost?.seat===i,fallen))

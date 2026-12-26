@@ -124,6 +124,7 @@ const Tide = (() => {
       rules.nearby === i || rules.gold.includes(i) || (rules.every && rules.bundle.includes(i)))
   }
   const ghostSeconds = 8
+  const sceneSeconds = {single:5,multi:7,final:10}
   function auroraGround(seed) {
     const {width,height}=dimensions(AURORA)
     const mask=new Uint8Array(width*height), heights=[]
@@ -1364,11 +1365,17 @@ const Tide = (() => {
       }
       wrapTurn()
     }
-    let shown = 0
+    let shown = 0, skipRequested = false
+    function skipScene() {
+      // Resolve on the next tick so the server also broadcasts a skipped finale.
+      if (s.scene) skipRequested = true
+    }
     function wrapTurn() {
       if (rules.cutscenes && s.deaths.length>shown) {
         const final = !hasOpposition(players)
-        s.scene = {victims:s.deaths.slice(shown),final,elapsed:0,duration:final?4:2}
+        const victims = s.deaths.slice(shown)
+        const duration = final ? sceneSeconds.final : victims.length>1 ? sceneSeconds.multi : sceneSeconds.single
+        s.scene = {victims,final,elapsed:0,duration}
         shown = s.deaths.length
         s.phase = 'cinema'
         return
@@ -1824,7 +1831,8 @@ const Tide = (() => {
       s.ticks++
       if (s.scene) {
         s.scene.elapsed+=dt
-        if (s.scene.elapsed+1e-8>=s.scene.duration) {
+        if (skipRequested || s.scene.elapsed+1e-8>=s.scene.duration) {
+          skipRequested=false
           s.scene=null
           wrapTurn()
         }
@@ -1905,11 +1913,12 @@ const Tide = (() => {
       trace,
       opening,
       nextTide,
+      skipScene,
       nextSeat,
       canRetreat,
     }
   }
   return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
-    validLook, lookLimits, ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+    validLook, lookLimits, sceneSeconds, ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

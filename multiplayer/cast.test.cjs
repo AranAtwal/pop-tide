@@ -17,7 +17,7 @@ test('Only supported wardrobe combinations are copied to players',()=>{
   assert.notEqual(g.s.players[0].look,look)
 })
 
-test('Two simultaneous eliminations share one two-second scene before a full survivor turn',()=>{
+test('Two simultaneous eliminations share one seven-second scene before a full survivor turn',()=>{
   const g=match(4),{s}=g
   for(const i of [1,2])Object.assign(s.players[i],{y:s.tide+25,ground:false})
   g.command('pass')
@@ -25,9 +25,10 @@ test('Two simultaneous eliminations share one two-second scene before a full sur
   assert.ok((s.ticks-s.deaths.at(-1).tick)*Tide.dt>=.55)
   assert.deepEqual(s.scene.victims.map(v=>[v.seat,v.cause,v.look]),[[1,'water',look],[2,'water',look]])
   assert.equal(s.scene.final,false)
+  assert.equal(s.scene.duration,7)
   const frozen=structuredClone([s.players,s.crates,s.turn,s.n,s.tide,s.clock])
   for (const type of ['move','pass','ghostDrop','fire','jump'])g.command(type,1)
-  for(let i=0;i<239;i++)g.tick()
+  for(let i=0;i<7*120-1;i++)g.tick()
   assert.ok(s.scene)
   assert.deepEqual([s.players,s.crates,s.turn,s.n,s.tide,s.clock],frozen)
   g.tick()
@@ -35,6 +36,39 @@ test('Two simultaneous eliminations share one two-second scene before a full sur
   g.command('pass')
   until(g,s=>s.ghost || s.scene)
   assert.ok(s.ghost && !s.scene)
+})
+
+test('A single elimination lasts five seconds and skips cannot carry into a later scene',()=>{
+  const g=match(4),{s}=g
+  function lose(i) {
+    Object.assign(s.players[i],{y:s.tide+25,ground:false})
+    g.command('pass')
+    until(g,s=>s.scene)
+  }
+  g.skipScene()
+  lose(1)
+  assert.equal(s.scene.duration,5)
+  for(let i=0;i<599;i++)g.tick()
+  assert.ok(s.scene)
+  g.tick()
+  assert.deepEqual([s.scene,s.turn,s.clock],[null,2,35])
+  lose(3)
+  g.skipScene()
+  g.skipScene()
+  g.tick()
+  assert.equal(s.scene,null)
+  assert.equal(s.ghost.seat,1)
+  g.skipScene()
+  g.tick()
+  assert.equal(s.ghost.seat,1)
+  g.command('ghostPass')
+  assert.equal(s.clock,35)
+  lose(2)
+  g.tick()
+  assert.ok(s.scene?.final)
+  g.skipScene()
+  g.tick()
+  assert.deepEqual([s.scene,s.over,s.n],[null,'Pip wins!',2])
 })
 
 test('Cutscenes off retains eliminations, ghost choice and results without a cinema delay',()=>{
@@ -61,7 +95,7 @@ test('Cutscenes off retains eliminations, ghost choice and results without a cin
   }
 })
 
-test('A lethal slash plays a four-second finale before the result, preserving team and look',()=>{
+test('A lethal slash plays a ten-second finale before the result, preserving team and look',()=>{
   const g=match(2,{teamCount:2,teams:[0,1]}),{s}=g
   g.mask.fill(0)
   g.mask.fill(1,400*g.width)
@@ -71,8 +105,8 @@ test('A lethal slash plays a four-second finale before the result, preserving te
   g.command('fire')
   until(g,s=>s.scene)
   const v=s.scene.victims[0]
-  assert.deepEqual([s.scene.final,s.scene.duration,v.seat,v.cause,v.team,v.look],[true,4,1,'slash',1,look])
-  for(let i=0;i<479;i++)g.tick()
+  assert.deepEqual([s.scene.final,s.scene.duration,v.seat,v.cause,v.team,v.look],[true,10,1,'slash',1,look])
+  for(let i=0;i<10*120-1;i++)g.tick()
   assert.ok(!s.over && s.scene)
   g.tick()
   assert.deepEqual([s.phase,s.over,s.ghost,s.scene,s.n],['end','Team A wins!',null,null,0])
