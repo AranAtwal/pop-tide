@@ -26,6 +26,24 @@ function firstDrop(options={}) {
   return game
 }
 
+test('Switching ghosts off skips pilots and preserves normal rounds, clocks and winged drops',()=>{
+  for (const humans of [2,6]) {
+    const game=match({humans,rules:{...Tide.defaultRules,ghosts:false}})
+    const {s}=game
+    kill(game,2,3,4,5)
+    for (let round=1;round<=3;round++) {
+      pass(game)
+      assert.ok(s.crates.some(c=>c.item==null))
+      pass(game)
+      assert.deepEqual([s.phase,s.ghost,s.turn,s.circuit,s.clock],['aim',null,0,round+1,35])
+      assert.deepEqual(s.ghostQueue,[])
+      game.command('ghostDrop')
+      assert.ok(!s.crates.some(c=>c.ghost))
+    }
+    assert.ok(!s.events.some(e=>e.k==='ghost'))
+  }
+})
+
 test('Four eliminated seats rotate one shared slot per round with two survivors',()=>{
   const game=match(), {s,command}=game
   kill(game,1,2,4,5)

@@ -84,7 +84,7 @@ const Tide = (() => {
   // -1 means unlimited. Zero means no starting ammo. An item with zero
   // ammo is only available if a supply source explicitly offers it.
   const defaultRules = {
-    version: 5, ammo: [-1, 3, 1, 2, 2, 1, 1, 1, 2, 1, 1],
+    version: 6, ghosts: true, ammo: [-1, 3, 1, 2, 2, 1, 1, 1, 2, 1, 1],
     nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
     every: 3, health: true, bundle: [1, 2],
   }
@@ -98,7 +98,7 @@ const Tide = (() => {
     return r.ammo.some((n,i) => n === -1 && weapons[i]) &&
       (r.nearby === -1 || limited(r.nearby)) && pool(r.gold) && pool(r.bundle) &&
       Number.isInteger(r.every) && r.every >= 0 && r.every <= 6 &&
-      typeof r.health === 'boolean' && (!r.every || r.health || r.bundle.length > 0)
+      typeof r.ghosts === 'boolean' && typeof r.health === 'boolean' && (!r.every || r.health || r.bundle.length > 0)
   }
   const bodyY = p => p.y - 18
   const blastDistance = (p, b) => Math.hypot(p.x - b.x, bodyY(p) - b.y)
@@ -1344,6 +1344,7 @@ const Tide = (() => {
           return
         }
       }
+      if (!rules.ghosts) return handoff()
       // Join the rotation once, including eliminations from the tide. Keep
       // the last survivor's seat as the anchor until the delivery resolves.
       players.forEach((p,i)=>{

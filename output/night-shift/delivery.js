@@ -12,7 +12,7 @@ night.delivery = (() => {
   }
 
   function canTry() {
-    return !online && !s.started && !s.ghost && s.phase==='aim' && !s.power &&
+    return !online && game.rules.ghosts && !s.started && !s.ghost && s.phase==='aim' && !s.power &&
       s.map===Tide.openingMatch.map && s.seed===Tide.openingMatch.seed && !who().bot
   }
   function demo() {

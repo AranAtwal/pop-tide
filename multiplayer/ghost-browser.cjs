@@ -30,7 +30,7 @@ async function practice(page) {
   console.log('Practice, keyboard-accessible gift and drop buttons, and camera restoration passed')
 }
 
-async function main() {
+async function main(enabled) {
   const server = spawn(process.execPath,[require.resolve('./server.cjs')],{
     env:{HOST:'127.0.0.1',PORT:'0'},stdio:['ignore','pipe','inherit']
   })
@@ -52,13 +52,15 @@ async function main() {
       await page.waitForFunction(()=>!!window.paintGame)
       assert.equal(await page.locator('meta[name="room-server"]').count(),0)
       if (!i) {
-        await practice(page)
+        if (enabled) await practice(page)
         await page.click('#menu')
         await page.selectOption('#map','2')
         // Isolate this package. An unrelated winged bundle can otherwise
         // fall on a survivor after the handoff and change their ammunition.
         await page.click('#show-rules')
         await page.selectOption('#every','0')
+        assert(await page.isChecked('#ghosts'))
+        if (!enabled) await page.uncheck('#ghosts')
         await page.click('#apply-rules')
         await page.click('#room')
       }
@@ -85,6 +87,17 @@ async function main() {
       await page.keyboard.down(key)
       await page.waitForFunction(()=>!s.players[seat].hp)
       await page.keyboard.up(key)
+    }
+    if (!enabled) {
+      await all(async p=>{
+        await p.waitForFunction(()=>s.n===3 || s.ghost)
+        const summary=await p.evaluate(()=>[game.rules.ghosts,s.phase,s.circuit,s.turn,s.events.some(e=>e.k==='ghost')])
+        assert.deepEqual(summary,[false,'aim',2,fallen===0?1:0,false])
+        assert(await p.isHidden('#delivery'))
+      })
+      assert.deepEqual(errors,[])
+      console.log('With deliveries off, all three clients moved straight to the next survivor')
+      return
     }
     await all(p=>p.waitForFunction(i=>s.phase==='ghost' && s.ghost?.seat===i,fallen))
     const initial = await pilot.evaluate(()=>({
@@ -151,7 +164,7 @@ async function main() {
     server.kill()
   }
 }
-main().catch(e=>{
+main(false).then(()=>main(true)).catch(e=>{
   // Playwright navigation errors can include the disposable room URL.
   console.error(String(e.stack || e).replace(/\?room=[a-f0-9]+/gi,'?room=[redacted]'))
   process.exitCode=1

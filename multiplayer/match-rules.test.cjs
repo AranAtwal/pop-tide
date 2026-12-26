@@ -1,7 +1,7 @@
 const {test} = require('node:test')
 const assert = require('node:assert/strict')
 const Tide = require('../output/night-shift/arena')
-const single = {version:Tide.defaultRules.version,ammo:[0,0,0,0,-1,0,0,0,0,0,0], nearby:-1, gold:[], every:0, health:false, bundle:[]}
+const single = {version:Tide.defaultRules.version,ghosts:true,ammo:[0,0,0,0,-1,0,0,0,0,0,0], nearby:-1, gold:[], every:0, health:false, bundle:[]}
 function until(a, check, maxTicks=2400) {
   while (!check() && maxTicks-- > 0) a.tick()
   assert(check(), 'Timed out in '+a.s.phase+' on turn '+a.s.n)
@@ -41,7 +41,7 @@ test('Reject bad quantities, disabled supply targets, duplicates and empty activ
   for (const change of [
     {ammo:[1,1,-1,-1,1,1,1,0,0,0,0]}, {ammo:[4]}, {ammo:[-1,2.5,0,0,0,0,0,0,0,0,0]},
     {ammo:[-1,10,0,0,0,0,0,0,0,0,0]}, {nearby:4}, {gold:[1,1]}, {gold:[Tide.items.length]}, {bundle:[-1]},
-    {every:1}, {every:7}, {health:1}, {extra:true},
+    {every:1}, {every:7}, {health:1}, {ghosts:'false'}, {ghosts:undefined}, {extra:true},
   ]) assert.equal(Tide.validRules({...single,...change}), false)
 })
 
