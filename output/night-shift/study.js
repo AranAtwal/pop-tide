@@ -129,6 +129,10 @@
   // A local replay stores a small set of drawing inputs. No second simulation and no game-state writes.
   function record(t,d,events){
     if(online)return
+    if(s.ghost){
+      if(capture){clip=capture;capture=null}
+      return
+    }
     if(events.some(e=>e.k==='fire')&&capture?.turn!==s.n){
       capture={turn:s.n,frames:[],elapsed:0}
     }
@@ -151,6 +155,7 @@
   }
   function watch(){
     if(replay)return leaveReplay()
+    if(s.ghost)return
     // A shortcut can arrive before the first animation frame of a match.
     if(!panel.open)prepareScene()
     if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
@@ -304,7 +309,8 @@
       else hits.push({id:player,age:0,hp:v,fall:e.fall,turn:st.n})
       if(!st.players[player].hp)burst(x,y+15,16,[playerInk(st.players[player],player),F],116,110,360)
     }
-    if(k==='splash'){
+    if(k==='delivered')burst(x,y-8,16,['#dcb7ff','#94ffec',F],58,42,160)
+    if(k==='splash'||k==='wash'){
       burst(x,y,30,['#59e6ff','#ddeeff','#fff','#3492da'],103,80,414)
     }
     if(k==='jump'||k==='bounce')burst(x,y,6,['#fff8aa','#f3bc60'],34,36,290)
@@ -808,6 +814,7 @@
     const p=st.players[st.turn],aiming=st.phase==='aim'
     const color=playerInk(p,st.turn)
     main.classList.toggle('fired',!aiming||p.bot)
+    if(night.delivery.draw(st,t,reduced))return
     const meter=aiming?st.power:p.last
     const power=Math.round(100*(meter||0))+'%'
     const wind=st.wind
@@ -1089,6 +1096,7 @@
     }
   }
   window.paintGame=function(t,d){
+    night.delivery.sync()
     prepareScene()
     const events=s.events.filter(e=>e.id>lastSerial)
     lastSerial=s.serial
@@ -1096,7 +1104,7 @@
     const view=night.syncInput?.()||s
     record(t,d,events)
     if(clip&&$('review').textContent!==reviewLabel())$('review').textContent=reviewLabel()
-    $('review').hidden=!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
+    $('review').hidden=!!s.ghost||!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     draw(view,t,d,events)
   }
   requestAnimationFrame(frame)

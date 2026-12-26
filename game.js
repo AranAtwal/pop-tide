@@ -28,14 +28,17 @@ let online = false,
   host = false
 const who = () => s.players[s.turn],
   mine = () => !who().bot && (!online || (ready && seat === s.turn)),
+  myGhost = () => !!s.ghost && !s.players[s.ghost.seat].bot && (!online || (ready && seat === s.ghost.seat)),
   myTurn = () => s.phase === 'aim' && mine(),
   retreating = () => game.canRetreat() && mine(),
-  accelerating = () => !online && who().bot && s.phase !== 'end' && sprint
+  accelerating = () => !online && (s.ghost ? s.players[s.ghost.seat] : who()).bot && s.phase !== 'end' && sprint
 function send(data) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(data))
 }
 function cmd(type, a, b) {
-  if (!myTurn() && !(retreating() && ['move', 'jump', 'flip'].includes(type))) return
+  if (type.startsWith('ghost')) {
+    if (!myGhost()) return
+  } else if (!myTurn() && !(retreating() && ['move', 'jump', 'flip'].includes(type))) return
   if (online) send({ type, a, b, round, turn: s.n })
   else game.command(type, a, b)
 }
@@ -147,7 +150,7 @@ function returnView(shot, d, toSight = false) {
   cy = y + (from.cy - y) * from.zoom * keep / zoom
 }
 function trackCamera(d, events, reduced) {
-  if (s.phase === 'tide' || s.phase === 'end') {
+  if (s.ghost || s.phase === 'tide' || s.phase === 'end') {
     home()
     return
   }
@@ -231,6 +234,7 @@ function world() {
 }
 canvas.onwheel = (e) => {
   e.preventDefault()
+  if (s.ghost) return
   followFlight = null
   mouse = coords(e)
   const pre = world()
@@ -285,6 +289,7 @@ function release() {
   keys.clear()
   held = false
   drag = null
+  if (myGhost()) cmd('ghostMove', 0)
   cmd('move', 0)
   cmd('tilt', 0)
   cmd('cancel')

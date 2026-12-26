@@ -156,6 +156,13 @@ function broadcast(r) {
 }
 function valid({ type, a, b }) {
   switch (type) {
+    case 'ghostChoice':
+      return Number.isInteger(a) && a >= 0 && a < 3
+    case 'ghostMove':
+      return [-1, 0, 1].includes(a)
+    case 'ghostDrop':
+    case 'ghostPass':
+      return true
     case 'dynamiteSide':
       return a === -1 || a === 1
     case 'tilt':
@@ -243,7 +250,11 @@ ws.on('connection', (client, req) => {
         }
         r.members.push(m)
       }
-      if (m.client) m.client.close()
+      if (m.client) {
+        // A replaced socket's close handler no longer owns the seat.
+        if (r.members[r.match?.s.ghost?.seat] === m) r.match.command('ghostMove', 0)
+        m.client.close()
+      }
       m.client = client
       r.leader ??= m
       r.expiry = 0
@@ -286,8 +297,10 @@ ws.on('connection', (client, req) => {
       broadcast(r)
       return
     }
-    if (!r.match || r.members[r.match.s.turn] !== m || msg.round !== r.round ||
+    if (!r.match || msg.round !== r.round ||
         msg.turn !== r.match.s.n || !valid(msg)) return
+    const {ghost,turn} = r.match.s
+    if (r.members[ghost?.seat ?? turn] !== m || !!ghost !== msg.type.startsWith('ghost')) return
     if (msg.type === 'practice') r.match.s.practice = msg.a
     else r.match.command(msg.type, msg.a, msg.b)
   })
@@ -300,6 +313,8 @@ ws.on('connection', (client, req) => {
       // A refresh can reclaim its assignment without reserving a seat or ballot.
       r.departed.set(m.secret, { memberId: m.memberId, team: m.team, name: m.name })
       if (r.departed.size > 6) r.departed.delete(r.departed.keys().next().value)
+    } else if (r.match.s.ghost) {
+      if (r.members[r.match.s.ghost.seat] === m) r.match.command('ghostMove', 0)
     } else if (r.members[r.match.s.turn] === m) {
       r.match.command('move', 0)
       r.match.command('tilt', 0)

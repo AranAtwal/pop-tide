@@ -9,6 +9,7 @@
   <main class="night">
     <canvas width="1600" height="900" aria-label="Pop Tide battlefield"></canvas>
     <nav>
+      <button id="try-ghost" hidden>Try ghost [G]</button>
       <button id="review" title="Watch the last launch (R)" hidden>Replay  [R]</button>
       <div id="mixer" role="group" aria-label="Sound controls">
         <button id="audio" title="Mute sounds" aria-label="Mute sounds" aria-pressed="false">
@@ -29,6 +30,11 @@
     </nav>
     <button id="tray" aria-label="Toggle inventory (I)">−</button>
     <div id="tools"></div>
+    <section id="delivery" aria-label="Ghost delivery" hidden>
+      <div class="pilot"><b id="delivery-title"></b><span id="pilot-name"></span></div>
+      <div id="gifts" role="group" aria-label="Choose an item"></div>
+      <button id="drop-gift" type="button">Drop</button>
+    </section>
     <dialog id="panel"></dialog>
   </main>
   <script src="arena.js"></script>
@@ -41,6 +47,7 @@
   <script src="explosions.js"></script>
   <script src="sound.js"></script>
   <script src="lettering.js"></script>
+  <script src="delivery.js"></script>
   <script src="study.js"></script>
   <script src="controls.js"></script>
 </html>

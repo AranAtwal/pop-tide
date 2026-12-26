@@ -111,6 +111,12 @@ const Tide = (() => {
     }))
   }
   const rng = (seed) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  // A delivery can replenish only equipment already enabled by the host.
+  function ghostPool(rules) {
+    return items.map((_,i)=>i).filter(i=>rules.ammo[i] > 0 ||
+      rules.nearby === i || rules.gold.includes(i) || (rules.every && rules.bundle.includes(i)))
+  }
+  const ghostSeconds = 8
   function auroraGround(seed) {
     const {width,height}=dimensions(AURORA)
     const mask=new Uint8Array(width*height), heights=[]
@@ -492,6 +498,9 @@ const Tide = (() => {
       events: [],
       serial: 0,
       over: '',
+      ghost: null,
+      ghostQueue: [],
+      lastGhost: -1,
       crates: startingCrates(players, heights, sea, seed, map >= AURORA, rules),
     }
     if (opts.teamCount) beginTurns(s, opts.teams, opts.teamCount, opts.turnOrder ?? 'teams')
@@ -613,6 +622,7 @@ const Tide = (() => {
       clearSteps(active())
     }
     function command(type, a, b) {
+      if (s.ghost) return ghostCommand(type,a)
       // Move while the shot is in flight. Never permit a second action.
       if (s.phase !== 'aim' && !(canRetreat() && ['move', 'jump', 'flip'].includes(type))) return
       const p = active()
@@ -1310,7 +1320,7 @@ const Tide = (() => {
     const nextSeat = () => followingSeat(s)
     function nextTide() {
       const next = nextSeat()
-      if (next < 0 || s.phase === 'tide' || s.phase === 'end') return s.tide
+      if (next < 0 || s.ghost || s.phase === 'tide' || s.phase === 'end') return s.tide
       if (s.circuit < 4 || (s.circuit === 4 && !endsCircuit(s, next))) return s.tide
       // The highest possible Sprout surface is y=136. It too must flood.
       return Math.max(100, s.tide - 25)
@@ -1334,8 +1344,21 @@ const Tide = (() => {
           return
         }
       }
-      const next = nextSeat()
-      takeSeat(s, next)
+      // Join the rotation once, including eliminations from the tide. Keep
+      // the last survivor's seat as the anchor until the delivery resolves.
+      players.forEach((p,i)=>{
+        if (!p.hp && i!==s.lastGhost && !s.ghostQueue.includes(i)) s.ghostQueue.push(i)
+      })
+      if (endsCircuit(s,nextSeat())) {
+        // A new ghost gets a chance before the previous pilot repeats.
+        if (s.lastGhost>=0) s.ghostQueue.push(s.lastGhost)
+        s.lastGhost=-1
+        if (s.ghostQueue.length && startDelivery()) return
+      }
+      handoff()
+    }
+    function handoff() {
+      takeSeat(s, nextSeat())
       s.n++
       s.turnDamage = 0
       s.result = ''
@@ -1354,6 +1377,108 @@ const Tide = (() => {
       s.wind = Math.round(rand() * 152 - 76)
       if (rules.every && (s.n - 1) % rules.every === 0 && !s.crates.some(c => c.item == null) && s.tide > 160)
         s.crates.push({ x: Math.floor(405 + rand() * (W - 810)), y: 110 })
+    }
+    // The drop and its guide follow one path, sampled at each world
+    // pixel so even a newly built ledge can catch the parcel.
+    let flightY
+    const flySpeed = W / 3.2
+    function landingAt(x) {
+      const drift = s.wind / 450
+      for (let y=Math.ceil(flightY); y<s.tide; y++) {
+        const u = x + (y-flightY)*drift
+        if (solid(u,y)) return {x:u,y,wet:false}
+        if (u<0 || u>=W) return {x:u,y,wet:true}
+      }
+      return {x:x+(s.tide-flightY)*drift,y:s.tide,wet:true}
+    }
+    function startDelivery() {
+      const pool = ghostPool(rules)
+      if (!pool.length) return false
+      // The tallest Sprout can sit above the usual flight path. Terrain
+      // stays frozen until handoff, so one scan covers the whole flight.
+      const first = mask.indexOf(1)
+      const ceiling = first<0 ? s.tide : Math.min(s.tide,Math.floor(first/W))
+      flightY = Math.min(H*.145,ceiling-28)
+      const seat = s.ghostQueue.shift()
+      s.lastGhost=seat
+      // Keep the survivor's wind, bot and automatic drop streams intact.
+      const roll = rng(seed ^ Math.imul(s.circuit,0x9e3779b9) ^ (seat << 17))
+      const offers = []
+      while (pool.length && offers.length<3) offers.push(pool.splice(Math.floor(roll()*pool.length),1)[0])
+      s.phase = 'ghost'
+      s.ghost = {seat, items:offers, choice:0, left:ghostSeconds, x:W/2, y:flightY,
+        move:0, dir:1, landing:landingAt(W/2), parcel:null}
+      if (players[seat].bot) {
+        const crew = players.filter(p=>p.hp && allied(p,players[seat]))
+        const targets = crew.length ? crew : players.filter(p=>p.hp)
+        const friend = targets[Math.floor(roll()*targets.length)]
+        // Aim near a survivor, with a preference for friendly ground.
+        let best = Infinity
+        for (let x=W*.04; x<W*.97; x+=12) {
+          const spot = landingAt(x)
+          if (spot.wet) continue
+          const gap = Math.hypot(spot.x-friend.x,spot.y-friend.y)
+          const score = Math.abs(gap-70) + Math.abs(spot.y-friend.y)
+          if (score<best) {best=score; s.ghost.goal=x}
+        }
+        s.ghost.choice = Math.floor(roll()*offers.length)
+      }
+      event('ghost',W/2,flightY,0,seat)
+      return true
+    }
+    function ghostCommand(type,a) {
+      const gh = s.ghost
+      if (gh.parcel) return
+      if (type==='ghostChoice' && Number.isInteger(a) && a>=0 && a<gh.items.length) gh.choice=a
+      if (type==='ghostMove' && [-1,0,1].includes(a)) {
+        gh.move=a
+        if (a) gh.dir=a
+      }
+      if (type==='ghostPass') return finishDelivery()
+      if (type==='ghostDrop') {
+        gh.move=0
+        gh.parcel = {x:gh.x,y:gh.y,item:gh.items[gh.choice]}
+        event('release',gh.x,gh.y,0,gh.seat)
+      }
+    }
+    function finishDelivery() {
+      s.ghost=null
+      handoff()
+    }
+    function tickDelivery() {
+      const gh = s.ghost, box = gh.parcel
+      if (gh.resolved) {
+        if ((gh.hold-=dt)<=0) finishDelivery()
+        return
+      }
+      if (box) {
+        const end = gh.landing
+        box.y=Math.min(end.y,box.y+H*.44*dt)
+        const fraction=end.y>gh.y ? (box.y-gh.y)/(end.y-gh.y) : 1
+        box.x=gh.x+(end.x-gh.x)*fraction
+        if (box.y<end.y) return
+        if (!end.wet) s.crates.push({x:end.x,y:end.y,item:box.item,ghost:true})
+        gh.resolved=end.wet?'wash':'delivered'
+        gh.hold=.62
+        event(gh.resolved,end.x,end.y,box.item,gh.seat)
+        return
+      }
+      gh.left=Math.max(0,gh.left-dt)
+      if (gh.left<1e-8) return finishDelivery()
+      if (players[gh.seat].bot && gh.left<ghostSeconds-.4) {
+        if (gh.goal==null) return ghostCommand('ghostPass')
+        const diff=gh.goal-gh.x
+        if (Math.abs(diff)<=flySpeed*dt) {
+          gh.x=gh.goal
+          gh.landing=landingAt(gh.x)
+          return ghostCommand('ghostDrop')
+        }
+        ghostCommand('ghostMove',Math.sign(diff))
+      }
+      if (gh.move) {
+        gh.x=clamp(gh.x+gh.move*flySpeed*dt,W*.035,W*.965)
+        gh.landing=landingAt(gh.x)
+      }
     }
     // Computer turns go through the same commands as a human turn. Only the
     // candidate throws below run in isolation; no real edits, pickups or sounds.
@@ -1665,6 +1790,7 @@ const Tide = (() => {
     }
     function tick() {
       if (s.phase === 'end') return
+      if (s.ghost) return tickDelivery()
       for (const p of players) move(p)
       collidePlayers()
       for (let i = s.crates.length - 1; i >= 0; i--) {
@@ -1740,6 +1866,6 @@ const Tide = (() => {
     }
   }
   return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
-    defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+    ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

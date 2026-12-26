@@ -81,7 +81,7 @@ night.rules = (() => {
         '<h2>Gold crates</h2><p id="gold-info"></p>' +
         field('every','Winged drops',frequency,draft.rules.every) +
         '<label class="hp"><input type="checkbox" id="health">Include up to 22 HP</label>' +
-        '<p id="drop-info"></p></aside></div>' +
+        '<p id="drop-info"></p><h2>Ghost deliveries</h2><p id="ghost-info"></p></aside></div>' +
       '<footer><button id="back-rules">'+(editing?'Cancel':'Close')+'</button><span role="status" id="rule-feedback"></span>' +
       (editing ? '<button class="primary" id="apply-rules">Apply rules</button>' : '') + '</footer>'
     panel.after(book)
@@ -103,7 +103,10 @@ night.rules = (() => {
       $('gold-info').textContent = r.gold.length ? 'Each holds one random item marked Gold.' : 'Off. No gold crates on the island.'
       $('drop-info').textContent = r.every ?
         'First drop after turn 1. Each carries all marked items. One drop on the map at a time.' :
-        'Off. No supplies arrive during play.'
+        'Off. No winged drops.'
+      $('ghost-info').textContent = Tide.ghostPool(r).length ?
+        'Eliminated players share one drop per round. Gifts come from limited or crate-only gear.' :
+        'No limited or crate-only gear to deliver.'
       for (const [i,n] of r.ammo.entries()) {
         const ammo = $('ammo-'+i)
         ammo.value = n || (hasSupply(r,i) ? 0 : 'off')

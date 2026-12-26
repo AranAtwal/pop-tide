@@ -189,6 +189,16 @@ night.voice = (() => {
     if(!boot())return
     const {k,v,player}=e
     if(k==='fire')launch(v)
+    else if(k==='ghost'){
+      hit('sine',345,1020,.34,.115)
+      hit('triangle',680,870,.27,.062,.12)
+    }else if(k==='release'){
+      hit('noise',170,1450,.22,.23)
+      hit('sine',670,240,.26,.085)
+    }else if(k==='delivered'){
+      hit('low',1900,110,.14,.22)
+      clink(980,.55,.04)
+    }else if(k==='wash')hit('noise',2500,195,.35,.26)
     else if(k==='pop')detonate(state.item)
     else if(k==='smack'&&e.item===Tide.KATANA){
       hit('low',4100,390,.092,.56)

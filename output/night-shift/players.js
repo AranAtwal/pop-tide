@@ -183,9 +183,10 @@
     rect(x-1,y-14,2,7,'#ffdf94')
   }
   // Build the cases once. The face uses the same silhouette as the tray.
-  function supplyCase(item,rare=false,medical=true){
+  function supplyCase(item,rare=false,medical=true,ghost=false){
     const pack=night.make(32,28),mixed=item==null
     const [lid,edge,side,face]=mixed?['#ff6660','#ffe3ac','#ab3241','#ffecd1']:
+      ghost?['#b786ff','#f1deff','#6338ac','#fff4d7']:
       rare?['#ffac19','#fff99d','#c15623','#ffe783']:['#19dcc8','#baffeb','#177994','#9cfbe6']
     night.target(pack)
     rect(10,1,12,5,K);rect(12,2,8,2,edge)
@@ -214,7 +215,41 @@
     return pack.canvas
   }
   const cases=icons.map((_,i)=>supplyCase(i)),gold=icons.map((_,i)=>supplyCase(i,true))
+  const gifts=icons.map((_,i)=>supplyCase(i,false,false,true))
   const resupply=supplyCase(null),ammoDrop=supplyCase(null,false,false)
+  // Cache the canopy alongside the cases. Pivot the suspension lines at
+  // the handle so sway never moves the simulated point of contact.
+  const chute=night.make(46,22)
+  chute.translate(23,20)
+  chute.lineJoin='round'
+  function panel(d,fill,weight){
+    const path=new Path2D(d)
+    chute.fillStyle=fill;chute.fill(path)
+    if(weight){chute.strokeStyle=K;chute.lineWidth=weight;chute.stroke(path)}
+  }
+  panel('M-22 0C-20 -25 20 -25 22 0Q19 -4 13 0Q9 -4 5 0Q0 -4 -5 0Q-9 -4 -13 0Q-19 -4 -22 0Z','#9458ef',2)
+  for(const side of [-1,1]){
+    chute.save();chute.scale(side,1)
+    panel('M2 -18Q13 -16 13 0Q9 -4 5 0Q6 -13 2 -18Z',F,1.3)
+    panel('M12 -13Q18 -10 19 -5L15 -6Q15 -10 12 -13Z','#edb7ff')
+    chute.restore()
+  }
+  panel('M-4 -11Q-1 -16 1 -17Q3 -16 4 -11Z','#d6a1ff')
+  panel('M0 -13L1 -10L4 -9L1 -8L0 -5L-1 -8L-4 -9L-1 -10Z','#fffeeb')
+  night.parcelAt=function(g,x,y,item,t,reduced){
+    g.save();g.translate(Math.round(x),Math.round(y))
+    g.save();g.translate(0,-18);g.rotate(reduced?0:.095*Math.sin(t*4))
+    g.beginPath()
+    for(const side of [-1,1])for(const tip of [5,13,22]){
+      g.moveTo(side*7,0);g.lineTo(side*tip,-17)
+    }
+    g.lineWidth=2;g.strokeStyle=K;g.stroke()
+    g.lineWidth=.8;g.strokeStyle=F;g.stroke()
+    g.drawImage(chute.canvas,-23,-37)
+    g.restore()
+    g.drawImage(gifts[item],-13,-21,26,23)
+    g.restore()
+  }
   function crateAt(c,x,y,size,t){
     const layer=night.backdrop
     layer.save()
@@ -224,7 +259,7 @@
       for(const d of [-1,1])for(let i=0;i<3;i++)
         line(d*12,-14+i*2,d*(22-2*i),-18+i*3+R(3*Math.sin(t*8)),F,2)
     }
-    const pack=c.item==null?(game.rules.health?resupply:ammoDrop):(c.contested?gold:cases)[c.item]
+    const pack=c.item==null?(game.rules.health?resupply:ammoDrop):(c.ghost?gifts:c.contested?gold:cases)[c.item]
     layer.drawImage(pack,-16,-26)
     if(c.contested){
       const flash=Math.sin(4*t+c.x)
@@ -494,7 +529,8 @@
     }
     c.restore()
   }
-  function head(i,[v,m,l,d],sway,lift,flutter,uniform){
+  function head(i,colors,sway,lift,flutter,uniform){
+    const [v,m,l,d]=colors
     // Bend the antennae from their roots, independently of the headgear.
     for(const side of [-1,1]){
       const x=side<0?-9.66:4.15,y=side<0?-13.65:-14.14
@@ -512,6 +548,9 @@
     shape(face,m)
     flat('M-6.68 -.16C-6.57 -5.09 -3.28 -8.26 2.36 -7.86Q10 -7.73 9.68 -.14Q9.8 6.05 3.01 6.21Q-3.42 6.23 -6.68 -.16Z',v)
     flat('M-6.4 -2Q-4 -9 3.1 -7.7L6.56 -4Z',l)
+    headgear(i,colors,flutter,uniform)
+  }
+  function headgear(i,[v,m,l,d],flutter,uniform){
     if(i===0){
       c.save();c.translate(-9,-7);c.rotate(flutter);c.translate(9,7)
       shape('M-8 -6.66Q-12.82 -6.16 -14.81 -7.48Q-16.7 -9.15 -18.3 -8.33Q-16.12 -11.7 -12.59 -10.16L-8 -9Z',uniform?m:hot,K,.94)
@@ -709,6 +748,35 @@
   }
   const teamPalette=team=>palettes[night.teams.kits[team].swatch]
   const paletteFor=(i,team)=>team==null?palettes[i]:teamPalette(team)
+  // The eliminated player keeps their face, headgear and team colour.
+  // Draw in screen units so the spirit stays legible on the widest maps.
+  night.ghostAt=function(g,x,y,seat,p,dir,t,reduced){
+    const colors=paletteFor(seat,p.team),previous=c
+    const bob=reduced?0:sin(t*4),wave=reduced?0:sin(t*6+.4)
+    c=g;c.save();c.translate(x,y+1.5*bob);c.scale(dir,1)
+    c.lineCap=c.lineJoin='round'
+    c.save();c.translate(0,7);c.rotate(-.1*wave)
+    shape('M-10 -5Q-7 7 -19 4Q-14 12 -7 10C-3 8 -5 12 1 12Q2 7 7 10Q12 7 10 -4Z','#8cf9edce',K,1.8)
+    flat('M-9 0Q-9 7 -15 6C-8 11 -5 4 0 9Q4 5 7 7L10 -1Z','#edfffa')
+    c.restore()
+    c.translate(0,-1.5)
+    shape('M-13 -1C-12 -17 13 -17 13 -1Q14 11 0 11Q-14 11 -13 -1Z','#d8fff6e8',K,1.9)
+    flat('M-11 -4Q-9 -11 1 -10L-5 -4Z',shine)
+    shape('M-11 5C-4 9 5 9 10 6L10 10Q1 14 -11 10Z',colors[0],K,1.45)
+    line('M-5 9.5L1 10',1.2,colors[2])
+    for(const side of [-1,1]){
+      c.save();c.translate(12*side,5+wave*side);c.scale(side,1)
+      shape('M-2 1C1 -4 7 -4 5 0Q3 6 -2 4Z','#adfff0',K,1.6)
+      line('M1 0L3 -1',1.1,shine)
+      c.restore()
+    }
+    c.save();c.translate(0,-.5);c.scale(1.1,1.1)
+    headgear(seat,colors,.15*wave,p.team!=null)
+    c.restore()
+    c.translate(-2,1);c.scale(1.1,1)
+    expression(false,false,!reduced&&(t+seat*.47)%3.23<.09,0,1,.8,'#ed759b',false,0)
+    c.restore();c=previous
+  }
   // Draw behind the whole cast so a jump over another player never paints
   // a badge on their face. Keep a minimum size in the full-map view.
   night.teamMarks=(players,scale)=>{

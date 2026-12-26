@@ -71,11 +71,16 @@
     return chargeView()
   }
   canvas.onpointermove = e => {
+    if (s.ghost) return
     if (drag) pan(e)
     else aimAtCursor(e)
   }
   canvas.onpointerleave = () => { if (!held) tracking = false }
   canvas.onpointerdown = e => {
+    if (s.ghost) {
+      if (e.button === 0 && myGhost()) { audioStart(); cmd('ghostDrop') }
+      return
+    }
     if (e.button !== 0) {
       tracking = false
       press(e)
@@ -124,6 +129,7 @@
   window.onkeydown = e => {
     if (panel.open || e.ctrlKey || e.altKey || e.metaKey) return
     const key = e.code
+    if (night.delivery.key(e,true)) return
     const jump = jumpKeys[key]
     if (jump || key.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
@@ -147,6 +153,7 @@
     previousDown(e)
   }
   window.onkeyup = e => {
+    if (night.delivery.key(e,false)) return
     // The shared client fires on Space release. Here Space only jumps.
     if (e.code !== 'Space') previousUp(e)
   }
@@ -170,6 +177,7 @@
       <p><strong>1 Rocket Launcher</strong> and <strong>2 Grenade</strong> &nbsp; Tap for a short shot. Hold left click to cycle power up and down. Release to fire on either pass. Esc cancels. Hold Shift for a slower charge and a practice arc.</p>
       <p>Rockets follow the wind and explode on contact. Grenades bounce for three seconds. You can move for up to two seconds after firing.</p>
       <p><strong>3 Blink</strong> teleports you. <strong>4 Sprout</strong> grows a platform. Click to place either.</p>
+      <p><strong>Ghost deliveries</strong> &nbsp; Between rounds, one eliminated player has ${Tide.ghostSeconds} seconds to send a gift. Pick an item with 1–3, fly with A/D or the arrow keys, then click or press Space to drop. The dotted line shows wind drift. Water swallows the parcel. P skips. Anyone can collect the purple case. Press G before the opening shot on Coral Keys to practise.</p>
       <p><strong>Supplies</strong> &nbsp; Walk over a crate to collect it. Teal and gold crates give one use of the item shown. Winged drops can carry health and several items. Hover to see the contents. Match rules set the starting ammo and supplies for everyone.</p>
       <p><strong>5 Shotgun</strong> &nbsp; Aim and click for each of two straight shots. After the pump you have six seconds for the second shot.</p>
       <p><strong>6 Dynamite</strong> &nbsp; Click either side to plant, then hold A or D to run. You have four seconds. Get outside the dotted circle and stay clear until the blast.</p>
