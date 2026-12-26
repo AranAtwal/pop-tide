@@ -100,6 +100,11 @@ night.voice = (() => {
       hit('noise',360,3400,.21,.42,0,.106)
       hit('sine',520,1570,.192,.075,.014,.087)
       hit('noise',2200,470,.16,.25,.111,.016)
+    }else if(item===Tide.KATANA){
+      // A short blade whistle, audible even when cutting empty air.
+      hit('noise',7200,740,.18,.45,0,.012)
+      hit('noise',1800,300,.13,.34,.018,.02)
+      hit('sine',2470,830,.095,.054)
     }else if(item===Tide.SNIPER){
       // A single sharp report, a distant reply, then a metallic bolt.
       hit('noise',10900,2300,.071,.62)
@@ -185,6 +190,12 @@ night.voice = (() => {
     const {k,v,player}=e
     if(k==='fire')launch(v)
     else if(k==='pop')detonate(state.item)
+    else if(k==='smack'&&e.item===Tide.KATANA){
+      hit('low',4100,390,.092,.56)
+      hit('sine',198,64,.125,.34)
+      hit('sine',3030,2940,.37,.083,.009)
+      hit('sine',4560,4380,.23,.04,.013)
+    }
     else if(k==='smack'&&e.item===Tide.GOLF){
       // A bright ping with a longer ringing overtone on a clean strike.
       clink(1820,1.16)

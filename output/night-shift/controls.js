@@ -1,7 +1,7 @@
 // Night Shift owns movement and shooting. Keep the shared menus and camera.
 ;(() => {
-  const { SHOTGUN, DYNAMITE } = Tide
-  const canAim = () => Tide.charges(s.item) || s.item === SHOTGUN || s.item === DYNAMITE
+  const { DYNAMITE } = Tide
+  const canAim = () => Tide.charges(s.item) || Tide.instant(s.item) || s.item === DYNAMITE
   const previousDown = window.onkeydown
   const previousUp = window.onkeyup
   const pan = canvas.onpointermove
@@ -83,7 +83,7 @@
     }
     if (drag || !myTurn() || s.power || !who().ground || who().prep) return
     audioStart()
-    if (s.item === SHOTGUN) {
+    if (Tide.instant(s.item)) {
       aimAtCursor(e)
       point()
       cmd('fire')
@@ -127,8 +127,8 @@
     const jump = jumpKeys[key]
     if (jump || key.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
-    const slot = key === 'Digit0' ? 9 : Number(key.at(-1))-1
-    if (/^Digit[0-9]$/.test(key) && slot < items.length) {
+    const slot = /^(Digit[0-9]|Key[A-Z])$/.test(key) ? Tide.shortcuts.indexOf(key.at(-1)) : -1
+    if (slot >= 0 && slot < items.length) {
       if (myTurn()) {
         audioStart()
         tip = ''
@@ -177,6 +177,7 @@
       <p><strong>8 Sniper Rifle</strong> &nbsp; Aim along the dotted line. Hold left click to cycle damage and recoil, then release. A full shot deals 80 HP. Fire down to launch yourself upwards. Cover stops the shot. Esc cancels.</p>
       <p><strong>9 Baseball Bat</strong> &nbsp; Move close and aim to highlight the nearest player in the arc. Aim higher to lift them. Hold left click to charge damage and distance, then release to swing. A miss costs a use and ends your turn. Friendly fire is on. Esc cancels before release.</p>
       <p><strong>0 Golf Club</strong> &nbsp; Face a nearby player to drive them high and far. Hold left click to charge distance, then release. The loft is fixed. Friendly fire applies. A miss costs a swing and your turn. Esc cancels.</p>
+      <p><strong>K Katana</strong> &nbsp; Get close and face left or right. Click once to slash the highlighted player for ${Tide.weapons[Tide.KATANA].damage} damage with little knockback. Cover blocks the blade. Friendly fire applies. A miss spends a use and ends your turn.</p>
       <p class="mini">Each turn starts with the whole map in view. Scroll over a target to zoom, right-drag to pan and press F for the full map. Right click toggles the tray. Hold E to speed up bots. P passes. Press R to preview the selected weapon on the opening island, or replay the last shot.</p>`)
   }
   $('help').onclick = help

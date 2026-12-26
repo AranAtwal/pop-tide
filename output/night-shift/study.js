@@ -2,7 +2,7 @@
 ;(() => {
   const {screen:g,rect,line,cross,disc,black:K,sun:Y,cream:F,print,shades,weapon,voice,icons}=night
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
-  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,GOLF,isSwing,raid}=Tide
+  const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,GOLF,KATANA,isSwing,raid}=Tide
   const {backdrop}=night
   const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
@@ -16,8 +16,8 @@
       const target=st.players[1]
       target.x=p.x+55
       target.y=demo.heights[target.x]
-      cmd('aim',1,st.map===Tide.CORAL?23:16)
-      cmd('charge','mouse')
+      cmd('aim',1,item===KATANA?0:st.map===Tide.CORAL?23:16)
+      if(Tide.charges(item))cmd('charge','mouse')
     }
     if(item<2){
       // Aim across the opening channel at the far ridge on Coral Keys.
@@ -28,7 +28,7 @@
     let eventID=0
     for(let i=1;i<960;i++){
       demo.tick()
-      if(isSwing(item)&&i===188)cmd('fire')
+      if(isSwing(item)&&i===(item===KATANA?96:188))cmd('fire')
       if(item<2&&i===117)cmd('fire')
       if(item===SNIPER && i===1){
         const target=st.players[st.map===Tide.CORAL?3:5]
@@ -151,6 +151,8 @@
   }
   function watch(){
     if(replay)return leaveReplay()
+    // A shortcut can arrive before the first animation frame of a match.
+    if(!panel.open)prepareScene()
     if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
     if(clip.example){
       if(!Tide.weapons[s.item]||s.phase!=='aim')return
@@ -556,7 +558,7 @@
       const escaping=i===st.turn&&st.retreat>0&&!p.bot
       const label=p.name+' '+p.hp
       const width=night.measure(label)
-      const offset=active&&(p.angle>46||isSwing(st.item))&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||st.item===SHOTGUN)
+      const offset=active&&(p.angle>46||isSwing(st.item))&&p.ground&&!p.prep&&!p.walking&&(Tide.charges(st.item)||Tide.instant(st.item))
         ? -(width/2+13)*p.dir:0
       const centre=R(left+p.x*.5*scale)
       if(centre<0||centre>800)continue
@@ -857,7 +859,7 @@
       const title=isSwing(st.item)?
         (!swing?items[st.item][0]:!swing.target?items[st.item][0]+'  /  No target':
           (swing.friendly?'Teammate  /  ':'In reach  /  ')+swing.target.name+
-          (st.power?'  /  '+Tide.swingDamage(st.item,st.power)+' damage':'')):[
+          (st.power||st.item===KATANA?'  /  '+Tide.swingDamage(st.item,st.power)+' damage':'')):[
         'Rocket Launcher  /  Explodes on impact','Grenade  /  3s fuse  /  No wind',
         'Blink  /  Teleport and end turn','Sprout  /  Grow a platform',
         st.secondShell?'Shotgun  /  One shell left':'Shotgun  /  Two shots',
@@ -868,6 +870,7 @@
       print(note,400,fold?423:397,swing?.friendly?dangerRed:Y,1,1)
       const hint=st.power&&isSwing(st.item)?'Hold to cycle power  /  Release to swing  /  Esc to cancel':
         st.power?'Hold to cycle power  /  Release to fire  /  Esc to cancel':
+        st.item===KATANA?(swing?.target?'Click to slash now  /  Low knockback':'Move close and face a player  /  A miss costs a slash'):
         st.item===GOLF?(swing?.target?'Face left or right  /  Hold to drive farther  /  Release to swing':'Move close and face a player  /  A miss costs a swing'):
         isSwing(st.item)?(swing?.target?'Aim to launch  /  Hold to charge  /  Release to swing':'Move close and aim  /  A miss costs a swing'):
         st.item===SNIPER?'Hold to charge damage and recoil  /  Fire down to launch yourself':
@@ -1076,14 +1079,17 @@
   }
   function reviewLabel(){
     if(!clip?.example)return 'Replay  [R]'
-    return isSwing(s.item)?'Watch swing  [R]':'Watch shot  [R]'
+    return s.item===KATANA?'Watch slash  [R]':isSwing(s.item)?'Watch swing  [R]':'Watch shot  [R]'
   }
-  window.paintGame=function(t,d){
+  function prepareScene(){
     if(activeGame!==game){
       activeGame=game;capture=null;clip=!opts.teamCount&&s.seed===solo.seed&&(s.map===solo.map||s.map===Tide.demoMatch.map)&&s.players.length===6?{example:true}:null;rebuild(s)
       // A rejoining client receives old impacts in the first snapshot.
       if(online)lastSerial=s.serial
     }
+  }
+  window.paintGame=function(t,d){
+    prepareScene()
     const events=s.events.filter(e=>e.id>lastSerial)
     lastSerial=s.serial
     trackCamera(d,events,reduced)

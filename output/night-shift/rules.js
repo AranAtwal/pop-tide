@@ -20,7 +20,7 @@ night.rules = (() => {
         if (!r.health && !r.bundle.length) r.every = 0
       }
       // Keep prior equipment and supply choices. New items start off.
-      const slots = {1:[7,8], 2:[8], 3:[9]}
+      const slots = {1:[7,8], 2:[8], 3:[9], 4:[10]}
       if (slots[version]?.includes(r.ammo.length)) {
         while (r.ammo.length < items.length) r.ammo.push(0)
         r.version = Tide.defaultRules.version
@@ -96,7 +96,7 @@ night.rules = (() => {
       $('every').value = r.every
       $('health').checked = r.health && !!r.every
       $('health').disabled = !editing || !r.every
-      const melee = [Tide.DYNAMITE,Tide.BAT,Tide.GOLF]
+      const melee = [Tide.DYNAMITE,Tide.BAT,Tide.GOLF,Tide.KATANA]
       $('gear-tip').textContent = melee.some(i=>r.ammo[i]) && !r.ammo.some((n,i)=>n && Tide.weapons[i] && !melee.includes(i)) ?
         'For close combat with bots, try Hollow Hills. Bots need a walkable route to their target.' :
         'One shotgun use gives two shots. Each crate item adds one use.'

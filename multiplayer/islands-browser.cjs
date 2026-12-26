@@ -72,10 +72,13 @@ async function main() {
     assert.deepEqual(await layout(a),await layout(b))
     console.log('Rifle selection, charged recoil, handoff and terrain after rejoin passed')
     // Use Blink to bring a real opponent within reach on this room's terrain.
-    for (const [n,key,name,remaining] of [[2,'9','BAT',1],[3,'0','GOLF',0]]) {
+    for (const [n,key,name,remaining] of [[2,'9','BAT',1],[3,'0','GOLF',0],[4,'k','KATANA',0]]) {
       const item = await a.evaluate(name=>Tide[name],name)
-      await a.click('#menu')
-      await a.click('#begin')
+      if (await a.evaluate(()=>!!s.over)) await a.click('#replay')
+      else {
+        await a.click('#menu')
+        await a.click('#begin')
+      }
       await both(p=>p.waitForFunction(n=>round===n && s.n===0 && !panel.open,n))
       await a.keyboard.press('3')
       await a.waitForFunction(()=>s.item===2)
@@ -98,7 +101,11 @@ async function main() {
       await b.mouse.move(...aim)
       await both(p=>p.waitForFunction(()=>game.swingTarget(who())===s.players[0]))
       await b.mouse.down()
-      await b.waitForFunction(()=>s.power>.55)
+      if (name==='KATANA') {
+        // Contact happens on press, before release or any charge ticks.
+        await both(p=>p.waitForFunction(()=>s.events.some(e=>e.k==='smack' && e.item===Tide.KATANA)))
+        assert.deepEqual(await b.evaluate(()=>[s.power,s.players[1].throws,s.players[1].damage]),[0,1,85])
+      } else await b.waitForFunction(()=>s.power>.55)
       await b.mouse.up()
       await both(p=>p.waitForFunction(([id,left])=>s.events.some(e=>e.k==='smack' && e.item===id) && s.players[1].ammo[id]===left,[item,remaining]))
       await b.reload()

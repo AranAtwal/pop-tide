@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const Tide = require('../output/night-shift/arena')
-const { BAT, GOLF } = Tide
+const { BAT, GOLF, KATANA } = Tide
 
 function pitch(opts={}) {
   const game = Tide.make({map:0,humans:2,count:2,...opts})
@@ -30,6 +30,82 @@ function finish(game) {
   assert.ok(game.s.n || game.s.over,'Failed to settle the swing')
   return peak
 }
+
+test('Katana hits immediately once, with low horizontal knockback and no charge or retreat',()=>{
+  for(const dir of [-1,1]){
+    const game=pitch(), {s,command}=game, [p,q]=s.players
+    const x=q.x=p.x+dir*60
+    command('select',KATANA)
+    command('aim',dir,dir*90)
+    command('charge','mouse')
+    assert.deepEqual([s.power,s.started,p.ammo[KATANA]],[0,false,1])
+    assert.equal(game.swingTarget(p),q)
+    command('fire')
+    assert.deepEqual([s.phase,s.swing,s.shots.length,s.retreat,s.result],['fly',0,0,0,'HIT'])
+    assert.deepEqual([q.hp,p.damage,s.turnDamage,p.ammo[KATANA],p.throws],[15,85,85,0,1])
+    assert.ok(q.vx*dir>0 && Math.abs(q.vx)>Math.abs(q.vy))
+    for(const action of [['fire'],['move',dir],['select',BAT],['pass']]) command(...action)
+    const peak=finish(game)
+    assert.ok((q.x-x)*dir>0 && Math.abs(q.x-x)<30 && 500-peak<3)
+    assert.deepEqual([s.turn,p.x,p.throws,q.hp,q.ground,q.ammo[KATANA],s.changes.length],[1,600,1,15,true,1,0])
+    assert.equal(s.events.filter(e=>e.k==='smack' && e.item===KATANA).length,1)
+  }
+})
+
+test('Katana preview respects facing, reach, elevation and cover. A miss ends the turn',()=>{
+  for(const [dx,dy,wall,hit] of [[90,0,false,true],[91,0,false,false],[-50,0,false,false],
+    [50,-55,false,false],[65,0,true,false]]){
+    const game=pitch(), {s,command}=game, [p,q]=s.players
+    q.x=p.x+dx
+    q.y=p.y+dy
+    if(wall) for(let y=420;y<500;y++) game.mask[y*game.width+628]=1
+    command('select',KATANA)
+    command('aim',1,60)
+    assert.equal(game.swingTarget(p),hit?q:null)
+    command('fire')
+    assert.equal(s.result,hit?'HIT':'MISS')
+    finish(game)
+    assert.deepEqual([q.hp,p.ammo[KATANA],p.throws,s.turn,s.changes.length],[hit?15:100,0,1,1,0])
+  }
+})
+
+test('The nearest teammate intercepts a slash and a lethal hit credits only remaining enemy HP',()=>{
+  const game=pitch({count:3,humans:3,teams:[0,0,1],teamCount:2})
+  const [p,q,r]=game.s.players
+  q.x=645
+  r.x=690
+  game.command('select',KATANA)
+  game.command('aim',1,0)
+  game.command('fire')
+  assert.deepEqual([q.hp,r.hp,p.damage,game.s.turnDamage],[15,100,0,0])
+  finish(game)
+  assert.equal(game.s.turn,2)
+  const duel=pitch(), [attacker,victim]=duel.s.players
+  victim.hp=49
+  duel.command('select',KATANA)
+  duel.command('aim',1,0)
+  duel.command('fire')
+  finish(duel)
+  assert.deepEqual([duel.s.over,victim.hp,attacker.damage,duel.s.lost],[attacker.name+' wins!',0,49,[victim.name]])
+})
+
+test('A katana in a supply drop gives exactly one slash and cannot be reselected once spent',()=>{
+  const rules={...Tide.defaultRules,ammo:Tide.items.map((_,i)=>i===0?-1:0),bundle:[KATANA]}
+  const game=pitch({rules}), {s,command,tick}=game, p=s.players[0]
+  command('select',KATANA)
+  assert.equal(s.item,0)
+  s.crates.push({x:p.x,y:p.y})
+  tick()
+  command('select',KATANA)
+  assert.deepEqual([s.item,p.ammo[KATANA]],[KATANA,1])
+  command('aim',1,0)
+  command('fire')
+  finish(game)
+  command('pass')
+  for(let i=0;i<180 && s.n<2;i++) tick()
+  command('select',KATANA)
+  assert.deepEqual([s.n,s.item,p.ammo[KATANA]],[2,0,0])
+})
 
 test('Golf drives have fixed loft, mirror with facing and outdistance the bat at lower damage',()=>{
   function trial(item,angle,ticks,dir=1) {
@@ -195,8 +271,8 @@ test('Cancelling costs nothing, a bat-only loadout stays unlimited, and a pickup
   assert.deepEqual([supply.s.item,owner.ammo[BAT]],[BAT,1])
 })
 
-test('A bat-only bot will not swing through its teammate to hit an opponent',()=>{
-  const ammo=Tide.items.map((_,i)=>i===BAT?-1:0)
+for (const item of [BAT,KATANA]) test(Tide.items[item][0]+' bots avoid striking teammates',()=>{
+  const ammo=Tide.items.map((_,i)=>i===item?-1:0)
   for (const ally of [true,false]) {
     const game = pitch({humans:0,count:3,teamCount:2,teams:ally?[0,0,1]:[0,1,1],
       rules:{...Tide.defaultRules,ammo}})

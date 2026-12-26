@@ -75,6 +75,21 @@
       line(1,6,8,1,F,2);rect(2,8,7,1,'#b4fcff')
       rect(6,5,3,1,'#5b84bb');rect(5,7,4,1,'#5b84bb')
       cross(6,-5,'#96ffef',3);cross(6,-5,F,1)
+    }else if(i===Tide.KATANA){
+      // A swept silver edge, round brass guard and a scarlet wrap.
+      for(let x=-4;x<=10;x++){
+        const y=R(4-(x+4)*.71-(x+4)**2*.018)
+        const h=Math.min(4,12-x)
+        rect(x,y-2,2,h+2,K)
+        rect(x,y-1,1,h-1,'#84afff')
+        rect(x,y+h-2,1,1,'#ffffff')
+      }
+      line(-11,7,-6,3,K,5);line(-10,8,-5,4,'#e6214b',3)
+      line(-9,8,-8,9,F);line(-7,6,-6,7,F)
+      line(-8,0,-2,6,K,3);line(-4,3,-2,2,'#84afff',2)
+      line(-7,1,-1,7,Y)
+      line(-7,2,-2,7,'#fc8038')
+      cross(3,-7,'#a9f7ff',2);cross(3,-7,'#ffffff',1)
     }else if(i===Tide.SNIPER){
       // Long fluted barrel and oversized blue optic above a violet chassis.
       rect(-10,-2,22,4,K);rect(2,-1,9,1,'#caebff')
@@ -369,6 +384,39 @@
     flat('M-2 1L5 0L6 -7L5 1L4 2H0Z','#5178b8')
     line('M-1 -1L2 -7H4',1.45,shine)
     line('M2 -2H4M3 -4H4.5',.9,'#5178b8')
+    c.restore()
+  }
+  function katana(stroke,aim,colors,reduced){
+    // Start fully extended on the hit frame. Shorten the blade in
+    // perspective as it sweeps towards the viewer, then recover the guard.
+    const ready=stroke==null
+    const sweep=ready?0:1-(1-Math.min(1,stroke/.76))**2
+    const pitch=ready?.49:aim*(1-sweep)+.26*sweep
+    const x=ready?11:13*cos(pitch)-4*sweep
+    const y=ready?4:1-13*sin(pitch)+5*sweep
+    forearm(x,y,colors[1])
+    forearm(x+5*cos(pitch),y-5*sin(pitch),colors[1])
+    if(!ready&&!reduced&&stroke<.8){
+      c.save();c.translate(0,1);c.rotate(-aim+.06*sweep);c.scale(1-.18*sweep,1-.34*sweep)
+      c.globalAlpha*=1-(stroke/.8)**2
+      flat('M7 -10C35 -18 66 -3 45 4Q31 9 10 5Q60 -1 7 -10Z','#ff457dbb')
+      flat('M10 4C45 3 63 -4 19 -9C59 -7 67 5 10 4Z',shine)
+      line('M20 -12Q37 -12 45 -8M31 8L43 6',1.1,'#ffd5ed')
+      c.restore()
+    }
+    c.save();c.translate(x,y);c.rotate(-pitch)
+    shape('M-5 -1.7H11V1.7H-5Z','#c40e38')
+    line('M-4 -1L-2 1M-2 -1L0 1M7 -1L9 1',.86,F)
+    dot(-5,0,.9,2,gold,K,.8)
+    hand(5,0,colors)
+    grip(0,0,colors,true)
+    c.translate(11,0)
+    dot(0,0,1.8,5,gold,K)
+    line('M-.5 -3V-1',1,shine)
+    c.scale(1-.48*sweep,1)
+    shape('M1 -2Q15 -2 25 -5Q22 1 1 2Z','#7e8de6')
+    flat('M1 .2Q16 .2 24 -4Q21 1 1 1.5Z',shine)
+    line('M8 -1L6 .8M10 -1L9 .2',.8,shine)
     c.restore()
   }
   function swingWeapon(p,item,power,swing,contact,colors,reduced,contactAngle){
@@ -694,7 +742,7 @@
     const strike=timing?timing.contact/timing.duration:1
     const recoil=batting?0:state.recoil
     const power=stroke==null?state.charge:p.last
-    const charge=power*Math.max(0,1-(stroke??0)/strike)
+    const charge=strike?power*Math.max(0,1-(stroke??0)/strike):0
     const contact=pose?.contact,crush=pose?.squash||0
     const colors=paletteFor(i,p.team)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
@@ -733,7 +781,8 @@
     else if(p.knocked&&p.ground)c.rotate(-.32*Math.sign(p.vx))
     c.scale(dir,1)
 
-    if(armed&&batting)swingWeapon(p,item,power,stroke??0,strike,colors,reduced,stroke==null?null:state.contactAngle)
+    if(armed&&item===Tide.KATANA)katana(stroke,state.contactAngle??0,colors,reduced)
+    else if(armed&&batting)swingWeapon(p,item,power,stroke??0,strike,colors,reduced,stroke==null?null:state.contactAngle)
     else if(armed)equipment(p,item,aim,charge,recoil,colors)
     boots(p,walking,stride,rolling,kick,colors[1])
     const lean=running?2.4:walking?1:stroke!=null&&!reduced?1.7*sin(PI*stroke):0

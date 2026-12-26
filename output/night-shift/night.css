@@ -16,7 +16,7 @@ box-shadow:inset 0 .17cqw #a87542,0 .16cqw #0b081b}
 .night #tools small{left:.3cqw;color:#cccae4;opacity:1}
 .night #tools b{right:.26cqw;color:#ffe267}
 .night #tools button:disabled{opacity:.55}
-.night #tray{display:block;position:absolute;bottom:1.25cqw;left:72.7%;height:2.2cqw;font-size:1.26cqw;width:2.4cqw;padding:0}
+.night #tray{display:block;position:absolute;bottom:1.25cqw;left:74.85%;height:2.2cqw;font-size:1.26cqw;width:2.4cqw;padding:0}
 .night.fold #tools,.night.fired #tools,.night.fired #tray,.reviewing #tools,.reviewing #tray{display:none}
 .night.fold #tray{left:72%}
 .night #tools button:nth-child(5),.night #tools button:nth-child(3){margin-left:.42cqw}

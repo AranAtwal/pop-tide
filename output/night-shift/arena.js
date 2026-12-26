@@ -17,7 +17,7 @@ const Tide = (() => {
     : { width: W, height: H, sea }
   const demoMatch = { count: 6, humans: 1, map: 1, seed: 54565, time: 35 }
   const openingMatch = { ...demoMatch, map: CORAL }
-  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, SNIPER = 7, BAT = 8, GOLF = 9
+  const SHOTGUN = 4, DYNAMITE = 5, AIRSTRIKE = 6, SNIPER = 7, BAT = 8, GOLF = 9, KATANA = 10
   // Keep the original 188 ticks to full power and the 65.525% opening
   // practice shot at tick 117. Run the same exponential curve backwards.
   const chargeTicks = 188, chargeCurve = 0.957606255
@@ -45,6 +45,7 @@ const Tide = (() => {
     st.power = chargePower(st.chargeTick, st.mouseCharge)
   }
   const botPowers = Array.from({length: chargeTicks + 1}, (_, i) => chargePower(i, false))
+  const shortcuts = '1234567890K'
   const items = [
     ['Rocket Launcher', 'Explodes on impact. Wind bends the shot.'],
     ['Grenade', 'Bounces for 3 seconds. Ignores wind.'],
@@ -56,6 +57,7 @@ const Tide = (() => {
     ['Sniper Rifle', 'Charge for more damage and stronger recoil.'],
     ['Baseball Bat', 'Move close. Aim and charge to launch a player.'],
     ['Golf Club', 'Face a nearby player. Charge for a long, high launch.'],
+    ['Katana', 'Face a nearby player. Click once for an instant slash.'],
   ]
   // Each speed is in world pixels per second. Use the same profile for preview,
   // launch, AI evaluation and live impact.
@@ -69,18 +71,20 @@ const Tide = (() => {
     { speed: 5400, gravity: 0, wind: 0, radius: 10, damage: 80, recoil: 395 },
     { reach: 90, arc: 60, damage: 36, kick: 480, lift: 300, contact: 15, duration: 42 },
     { reach: 90, arc: 60, damage: 16, speed: 880, loft: 52, contact: 15, duration: 42 },
+    { reach: 90, arc: 40, damage: 85, kick: 95, lift: 42, loft: 0, contact: 0, duration: 36 },
   ]
-  const clubs = [BAT, GOLF]
-  const isSwing = item => clubs.includes(item)
-  const swingAim = (item,angle) => item === GOLF ? 0 : angle
-  const charges = item => item === 0 || item === 1 || item === SNIPER || isSwing(item)
+  const melee = [BAT, GOLF, KATANA]
+  const isSwing = item => melee.includes(item)
+  const swingAim = (item,angle) => item === BAT ? angle : 0
+  const charges = item => item === 0 || item === 1 || item === SNIPER || item === BAT || item === GOLF
+  const instant = item => item === SHOTGUN || item === KATANA
   const rifleDamage = power => Math.round(weapons[SNIPER].damage * power)
-  const swingDamage = (item,power) => Math.round(weapons[item].damage * (1 + 2*power) / 3)
+  const swingDamage = (item,power) => item === KATANA ? weapons[item].damage : Math.round(weapons[item].damage * (1 + 2*power) / 3)
   const damageRange = item => 17 + weapons[item].radius * 1.6
   // -1 means unlimited. Zero means no starting ammo. An item with zero
   // ammo is only available if a supply source explicitly offers it.
   const defaultRules = {
-    version: 4, ammo: [-1, 3, 1, 2, 2, 1, 1, 1, 2, 1],
+    version: 5, ammo: [-1, 3, 1, 2, 2, 1, 1, 1, 2, 1, 1],
     nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
     every: 3, health: true, bundle: [1, 2],
   }
@@ -662,7 +666,7 @@ const Tide = (() => {
         beginCharge(s, a === 'mouse')
       }
       if (type === 'cancel') clearCharge()
-      if (type === 'fire' && p.ground && !p.prep && (s.power || s.item === SHOTGUN)) fire()
+      if (type === 'fire' && p.ground && !p.prep && (s.power || instant(s.item))) fire()
       if (type === 'pass') {
         s.result = 'PASS'
         settle(0.3)
@@ -736,13 +740,14 @@ const Tide = (() => {
         return
       }
       if (p.ammo[s.item] > 0) p.ammo[s.item]--
-      p.last = p.lastPower[s.item] = s.power
+      p.last = p.lastPower[s.item] = s.item === KATANA ? 1 : s.power
       if (isSwing(s.item)) {
         s.swing = 0
         // Meet the target even when the launch is angled above it.
         const target = swingTarget(p)
         s.contactAngle = target ? Math.atan2(p.y-target.y,Math.abs(target.x-p.x)) : swingAim(s.item,p.angle)*Math.PI/180
         beginFlight(p, 0)
+        if (weapons[s.item].contact === 0) swingImpact(target)
         return
       }
       s.shots.push(launch(p, s.item, s.power))
@@ -794,8 +799,8 @@ const Tide = (() => {
       }
       return target
     }
-    function swingImpact() {
-      const p = active(), target = swingTarget(p)
+    function swingImpact(target = swingTarget(active())) {
+      const p = active()
       if (!target) {
         s.result = 'MISS'
         return
@@ -806,6 +811,10 @@ const Tide = (() => {
       event('smack', target.x, bodyY(target), power, players.indexOf(target), {item:s.item})
       directHit(target, swingDamage(s.item,power))
       if (!target.hp) return
+      if (s.item === KATANA) {
+        pushBody(target, p.dir * club.kick, -club.lift)
+        return
+      }
       // Give the initial launch more speed than a blast. Subsequent
       // bounces, collisions and skids use the normal impact limits.
       beginKnockback(target)
@@ -1368,7 +1377,7 @@ const Tide = (() => {
         return { dir, x, y }
       }
     }
-    const canSwing = p => clubs.some(i=>p.ammo[i])
+    const canSwing = p => melee.some(i=>p.ammo[i])
     function needsApproach(p) {
       return (p.ammo[DYNAMITE] || canSwing(p)) && !p.ammo[0] && !p.ammo[1] && !p.ammo[SHOTGUN] && !p.ammo[AIRSTRIKE] && !p.ammo[SNIPER]
     }
@@ -1399,7 +1408,7 @@ const Tide = (() => {
             const gap = Math.abs(near.x - x)
             const canPlant = p.ammo[DYNAMITE] && gap > 40 && gap < 80 &&
               Math.abs(near.y - y) < 45 && retreatPath({ x, y }, Math.sign(x - near.x), s.stamina - d)
-            const withinReach = clubs.some(i=>p.ammo[i] && Math.hypot(gap,near.y-y) <= weapons[i].reach)
+            const withinReach = melee.some(i=>p.ammo[i] && Math.hypot(gap,near.y-y) <= weapons[i].reach)
             score += canPlant || withinReach ? 80 - Math.abs(gap - 54) : -68
           }
           if (s.crates.some(c => Math.abs(x - c.x) < 24 && Math.abs(c.y - y) < 220)) score += 90
@@ -1460,9 +1469,9 @@ const Tide = (() => {
           choices.push({ item: SHOTGUN, angle, dir, power: 1 })
         }
         if (s.secondShell) continue
-        for (const item of clubs) if (p.ammo[item] && distance <= weapons[item].reach) {
+        for (const item of melee) if (p.ammo[item] && distance <= weapons[item].reach) {
           const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI
-          choices.push({item, angle:weapons[item].loft ?? clamp(30,angle-50,angle+50), dir, power:.94})
+          choices.push({item, angle:weapons[item].loft ?? clamp(30,angle-50,angle+50), dir, power:item===KATANA ? 1 : .94})
         }
         if (p.ammo[SNIPER]) {
           const angle = Math.atan2(-dy - 2, Math.abs(dx)) * 180 / Math.PI
@@ -1508,6 +1517,7 @@ const Tide = (() => {
       if (isSwing(item)) {
         const target = swingTarget(p,dir,angle,item)
         if (!target || allied(p,target)) return {risk:1,score:0}
+        if (item === KATANA) return {risk:0,score:Math.min(target.hp,weapons[item].damage) + 8}
         const ledge = !supported(target.x + dir*130,target.y,100)
         const bonus = item === GOLF ? (ledge ? 76 : 31) : (ledge ? 50 : 24)
         return {risk:0,score:Math.min(target.hp,swingDamage(item,power)) + bonus}
@@ -1643,7 +1653,7 @@ const Tide = (() => {
       }
       if (s.age >= plan.release) {
         const shot = plan.throw
-        if (shot.item === SHOTGUN) return command('fire')
+        if (instant(shot.item)) return command('fire')
         if (shot.item === DYNAMITE || shot.item === AIRSTRIKE) {
           command('place', shot.x, shot.y)
           if (shot.item === DYNAMITE) command('move', -shot.dir)
@@ -1729,7 +1739,7 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, charges, rifleDamage, isSwing, swingAim, swingDamage,
+  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
     defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide
