@@ -31,7 +31,7 @@ const who = () => s.players[s.turn],
   myGhost = () => !!s.ghost && !s.players[s.ghost.seat].bot && (!online || (ready && seat === s.ghost.seat)),
   myTurn = () => s.phase === 'aim' && mine(),
   retreating = () => game.canRetreat() && mine(),
-  accelerating = () => !online && (s.ghost ? s.players[s.ghost.seat] : who()).bot && s.phase !== 'end' && sprint
+  accelerating = () => !online && !s.scene && (s.ghost ? s.players[s.ghost.seat] : who()).bot && s.phase !== 'end' && sprint
 function send(data) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(data))
 }
@@ -397,6 +397,7 @@ items.forEach(([name, hint], i) => {
 const volumeRow = mixer ? '<div class="volume-row">Master volume</div>' : ''
 function dialog(title, body, close = true) {
   $('rulebook')?.close()
+  $('wardrobe')?.close()
   release()
   tip = ''
   panel.classList.remove('lobby', 'joining')
@@ -453,7 +454,7 @@ function finish() {
     .map(
       (p, i) =>
         '<tr style="color:' +
-        (p.team == null ? colors[i] : night.teams.kits[p.team].ink) +
+        (p.team == null ? colors[p.look?.color ? p.look.color-1 : i] : night.teams.kits[p.team].ink) +
         '"><td>' +
         (p.team == null ? '' : night.teams.label(p.team) + ' · ') + p.name +
         '</td><td>' +
@@ -636,6 +637,7 @@ function connect() {
     if (msg.kind !== 'state') return
     if (round !== msg.round) {
       $('rulebook')?.close()
+      $('wardrobe')?.close()
       start(roomOpts)
       round = msg.round
       ended = false

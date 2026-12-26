@@ -283,6 +283,15 @@
     ['#36ed91','#09a989','#c4ff83','#165576'],['#ff6499','#d62372','#ffc190','#872562'],
     ['#bc78ff','#8046dc','#f1b7ff','#452495'],['#49dfff','#297bd4','#bdffff','#2547ad']
   ]
+  // Index zero keeps that seat's original look. Team uniforms always win
+  // over individual colours, without changing the stored preference.
+  night.styles={
+    color:['Original','Coral','Lemon','Mint','Rose','Lilac','Sky'],
+    hat:['Original','Headband','Beanie','Sprout','Bow','Mohawk','Sweatband','Crown','Top hat','Tricorne','Bare'],
+    face:['None','Shades','Specs','Moustache','Mask'],
+    suit:['Classic','Tuxedo','Hero','Diver','Astronaut']
+  }
+  const hatFor=(seat,look)=>look?.hat ? look.hat-1 : seat
   // Only static outlines go in this cache. Moving joints use transforms.
   const paths=new Map()
   function paint(p,col,stroke,weight){
@@ -529,10 +538,10 @@
     }
     c.restore()
   }
-  function head(i,colors,sway,lift,flutter,uniform){
+  function head(hat,colors,sway,lift,flutter,uniform){
     const [v,m,l,d]=colors
     // Bend the antennae from their roots, independently of the headgear.
-    for(const side of [-1,1]){
+    if(hat<6||hat===9)for(const side of [-1,1]){
       const x=side<0?-9.66:4.15,y=side<0?-13.65:-14.14
       c.save();c.translate(-2+side*2,-5);c.rotate(sway+side*lift*.055)
       c.translate(2-side*2,5)
@@ -548,7 +557,7 @@
     shape(face,m)
     flat('M-6.68 -.16C-6.57 -5.09 -3.28 -8.26 2.36 -7.86Q10 -7.73 9.68 -.14Q9.8 6.05 3.01 6.21Q-3.42 6.23 -6.68 -.16Z',v)
     flat('M-6.4 -2Q-4 -9 3.1 -7.7L6.56 -4Z',l)
-    headgear(i,colors,flutter,uniform)
+    headgear(hat,colors,flutter,uniform)
   }
   function headgear(i,[v,m,l,d],flutter,uniform){
     if(i===0){
@@ -574,9 +583,35 @@
     }else if(i===3){
       for(const d of [-1,1])dot(-3+d*3.44,-9.82,3.73,3.17,uniform?m:hot,K)
       dot(-3,-9,1.91,1.91,gold,K)
-    }else{
+    }else if(i===5){
       line('M-9 -5.3Q-3 -9 7 -6',4,K);line('M-9 -5.3Q-3 -9 7 -6',2.45,F)
       dot(-1,-7.19,1.83,1.74,hot)
+    }else if(i===6){
+      shape('M-9 -6L-12 -15L-5 -12L-2 -18L2 -12L8 -16L6 -7Q-2 -8 -9 -6Z',gold)
+      flat('M-10 -13L-6 -10L-2 -16L2 -11L6 -14L5 -10L-8 -9Z','#fff295')
+      shape('M-9 -8Q-4 -10 6 -9L6 -6Q-3 -7 -9 -5Z','#e88126',K,.87)
+      line('M-8 -7Q-3 -9 5 -8',1.13,gold)
+      shape('M-5 -9L-2 -12L1 -9L-2 -6Z',v,K,.85)
+      line('M-3 -9L-2 -10',.9,shine)
+      for(const [x,y] of [[-12,-15],[-2,-18],[8,-16]])dot(x,y,1.24,1.24,'#ffec84',K,.74)
+    }else if(i===7){
+      shape('M-9 -7L-11 -17Q-4 -20 4 -18L5 -8Z','#282342')
+      flat('M-9 -16L-7 -10H-4L-6 -17Z','#544b7e')
+      line('M-8 -16L-7 -13',.78,'#b5c0f7')
+      shape('M-9 -10Q-3 -13 5 -11V-8L-9 -7Z',v,K,.84)
+      shape('M-13 -7Q-1 -11 9 -8L8 -6Q-2 -7 -12 -5Z','#40365e')
+      line('M-11 -6.9Q-7 -8 -3 -8.1',.66,'#b5c0f7')
+      dot(-6,-9,1.32,1.32,gold,K,.63)
+    }else if(i===8){
+      c.save();c.translate(-10,-9);c.rotate(flutter*.6)
+      shape('M1 2Q-1 -2 -7 -8Q-1 -10 2 -5L1 -4L3 -4L4 2Z',uniform?l:hot,K,.88)
+      line('M0 0L-4 -6',.76,F)
+      c.restore()
+      shape('M-10 -6L-14 -13L-7 -11Q-2 -20 4 -12L10 -14L7 -7Q-1 -9 -10 -6Z','#302545')
+      line('M-12 -11L-7 -9Q-2 -18 4 -10L8 -12',1,gold)
+      dot(-1.7,-11.8,2.65,2.55,F,K,.8)
+      flat('M-3.5 -11L-3 -8.3L.2 -8.7V-11Z',F)
+      for(const x of [-2.8,-.64])dot(x,-11.5,.73,.9,K)
     }
   }
   function expression(aim,panic,blink,charge,dx,dy,lit,wince,startle){
@@ -624,6 +659,90 @@
     }else line('M.09 4.04Q3.61 6.11 6.58 3.62M-.68 4.95L.82 3.62',.82)
     line('M-4.72 3.72L-4.31 2.78M-3.16 4.01L-2.73 3.04',.68,lit)
   }
+  function facewear(face,[,,l]){
+    if(face===1){
+      line('M-9 -5L12 -6',1.6)
+      shape('M-6 -5L2 -5Q3 2 -2 1Q-6 1 -6 -5ZM4 -5.3L12 -5.7Q12 1 8 .7Q4 1 4 -5.3Z','#262341')
+      flat('M-5 -4.6H1L-4 -1ZM5 -4.8L11 -5L6 -1Z','#76dfff')
+      line('M-4 -3.5L-3 -3.5M6 -3.7L7 -3.7',.72,shine)
+      line('M2 -3L4 -3',1.6)
+    }else if(face===2){
+      line('M-9 -5L-5 -3M2 -3Q3.6 -5 5 -3',1.4)
+      for(const x of [-1.2,7.2]){
+        dot(x,-2.65,4.11,4.42,'#93f6ff50',K,1.36)
+        c.save();c.translate(x,-2.65)
+        line('M-2.4 -2L-.6 -3.1',.9,shine)
+        line('M1.6 3L2.6 2',.61,gold)
+        c.restore()
+      }
+    }else if(face===3){
+      shape('M3 3Q-1 -.2 -3 3Q-5 6 -7 2C-7 8 -1 7 3 4.3C8 8.5 13 6 13 2Q11 5 9 3Q6 0 3 3Z','#482434',K,.95)
+      line('M-3 4Q-1 2 0 3M6 3L8 4',.73,'#996052')
+      dot(3,.92,2.39,1.86,'#ff9d68',K,.8)
+      dot(2.2,.34,.75,.4,F)
+    }else if(face===4){
+      // Even-odd eye holes keep the animating pupils visible underneath.
+      const band='M-10 -5L-8 -8L-2 -6L3 -4L12 -8L11 -1L8 1L3 .1L-2 2L-6 -1L-10 -2Z'+
+        'M-4.8 -5Q-1 -4.8 2 -2Q-3.5 2.6 -4.8 -5ZM4.6 -2L10 -5Q10 1.9 4.6 -2Z'
+      if(!paths.has(band))paths.set(band,new Path2D(band))
+      c.fillStyle='#2e2958';c.fill(paths.get(band),'evenodd')
+      line('M-9 -5L-8 -8L3 -4L12 -8L11 -1L8 1L3 .1L-2 2L-6 -1L-10 -2Z',1)
+      line('M-8 -6L-3 -4.9M8 -5L11 -6.5',.86,l)
+    }
+  }
+  // Outfits follow the body's squash and spin. Put capes, tanks and
+  // backpacks behind the head and attach collars to its lower edge.
+  function outfitBack(suit,[v,m,l,d],flutter){
+    if(suit===1){
+      shape('M-6 1L-14 8L-10 7L-9 10L-4 7L3 9L8 5L6 1Z','#31304c')
+      line('M-11 7L-6 5',.78,'#747695')
+    }else if(suit===2){
+      c.save();c.translate(-6,1);c.rotate(flutter);c.translate(6,-1)
+      shape('M-5 1C-10 -3 -14 5 -19 .5Q-17 5 -18 8Q-16 6 -12 8Q-9 10 -4 6Z',d)
+      flat('M-6 1C-10 -1 -14 5 -18 2Q-15 6 -11 5L-5 4Z',v)
+      line('M-16 3Q-14 4 -11 3',.71,l)
+      c.restore()
+    }else if(suit===3){
+      shape('M-15 -1Q-16 -6 -12 -6H-9V6H-13Q-15 6 -15 -1Z',gold)
+      line('M-14 -2L-13 3',.9,'#fff496')
+      line('M-15 1L-8 .2',1.45)
+      line('M-13 -6V-8L-9 -8',2.7)
+      line('M-13 -6V-8L-9 -8',1.1,'#a4e5ed')
+    }else if(suit===4){
+      shape('M-16 4V-5L-12 -8L-8 -7L-7 6H-14Z','#8279af')
+      flat('M-15 -4L-13 -6V4L-15 3Z',F)
+      line('M-15 2H-10',1.25,v)
+      dot(0,-1,12.45,10.25,'#88cee5',K,1.2)
+      dot(0,-1,11.68,9.52,'#c1f3ff',F,1.23)
+    }
+  }
+  function outfitFront(suit,[v,m,l,d]){
+    if(suit===1){
+      shape('M-8 2L-3 5L1 8L7 5L6 8Q0 11 -6 7Z','#30314a',K,.88)
+      flat('M-6 4L1 7L6 5L1 9Z',F)
+      shape('M0 7L-3 5L-3 9L0 8L3 9L3 5Z',hot,K,.78)
+      dot(.1,7,.88,.88,gold,K,.52)
+    }else if(suit===2){
+      shape('M-9 2Q-1 8 8 5Q4 10 -3 8L-9 6Z',m,K,.86)
+      line('M-7 4L-3 6',.89,l)
+      shape('M-4 5L-1 4L2 6L-1 10Z',gold,K,.79)
+      line('M-2 6L-1 7',.8,F)
+    }else if(suit===3){
+      const tube='M-13 -2C-14 8 -6 10 1 6'
+      line(tube,3,K);line(tube,1.41,'#69bada')
+      dot(2,5.5,2.88,2.61,'#346683',K,.86)
+      dot(2,5.5,1.56,1.44,gold,K,.65)
+      line('M1 5.5L3 5.5',.66,K)
+      line('M-9 6L-8 5M-6 7L-5.8 6M-3 7V6',.67,F)
+    }else if(suit===4){
+      shape('M-9 4Q-1 10 9 4L7 8Q1 11 -7 8Z',F,K,.94)
+      dot(-10,-1,3.18,4.68,F,K,1)
+      dot(-10.22,-1,1.88,2.98,m,K,.82)
+      line('M-10 -2.5L-10.5 -1.3',.66,l)
+      line('M-4 7L-2 7.8',1.38,v)
+      line('M3 8L4 7.7',1.38,'#41b7ef')
+    }
+  }
   function hand(x,y,[v,m,l]){
     c.save();c.translate(x+7,y-4)
     shape('M-10.18 5.45Q-11.72 2.14 -8.1 1.11Q-6.67 .06 -5.36 1.36Q-3.05 2.42 -4.33 4.36Q-5.12 8.18 -9.04 6.41Z',m,K,.97)
@@ -633,7 +752,12 @@
   }
   // Each planted boot travels back seven art units over one 14px footstep.
   // Recover the other foot in an arc. Pausing or hitting a wall stops the cycle.
+  const shoes=[
+    ['#a54133','#ff8934',gold],['#27233d','#675f7b',F],['#d63533','#ff7443',gold],
+    ['#215688','#60cddd',gold],['#a5a7bd',shine,'#787394']
+  ]
   function boots(p,walking,stride,rolling,kick,shadow){
+    const [base,light,sole]=shoes[p.look?.suit||0]
     for(const side of [-1,1]){
       let x=side*5.1-.2,y=0,tilt=0
       if(rolling){
@@ -655,9 +779,9 @@
         joint(4*side,3,x,y+7,2,shadow)
       }
       c.save();c.translate(x,y+8);c.rotate(tilt);c.translate(0,-8)
-      shape('M-3.12 5H1L2 6.55C5.33 6.48 5.26 9.52 4.01 9.81Q-.15 10.65 -3.5 9.94Q-4.23 8.57 -3.12 5Z','#a54133')
-      flat('M.86 7.21Q3.89 6.38 4.01 8.58L.09 8.79Z','#ff8934')
-      line('M-3.25 9.3Q1.9 9.59 4.01 9.16',.75,gold)
+      shape('M-3.12 5H1L2 6.55C5.33 6.48 5.26 9.52 4.01 9.81Q-.15 10.65 -3.5 9.94Q-4.23 8.57 -3.12 5Z',base)
+      flat('M.86 7.21Q3.89 6.38 4.01 8.58L.09 8.79Z',light)
+      line('M-3.25 9.3Q1.9 9.59 4.01 9.16',.75,sole)
       c.restore()
     }
   }
@@ -747,11 +871,26 @@
     c.rotate(-angle)
   }
   const teamPalette=team=>palettes[night.teams.kits[team].swatch]
-  const paletteFor=(i,team)=>team==null?palettes[i]:teamPalette(team)
+  const paletteFor=(i,team,look)=>team==null?palettes[look?.color?look.color-1:i]:teamPalette(team)
+  // Detached accessories use the same paths and palette as the live cast.
+  night.hatAt=(g,i,team,look)=>{
+    const previous=c
+    c=g;c.save();c.lineCap=c.lineJoin='round'
+    c.translate(0,9)
+    headgear(hatFor(i,look),paletteFor(i,team,look),0,team!=null)
+    c.restore();c=previous
+  }
+  night.faceAt=(g,i,team,look)=>{
+    const previous=c
+    c=g;c.save();c.lineCap=c.lineJoin='round'
+    c.translate(-3,look?.face===3?-3:3)
+    facewear(look?.face,paletteFor(i,team,look))
+    c.restore();c=previous
+  }
   // The eliminated player keeps their face, headgear and team colour.
   // Draw in screen units so the spirit stays legible on the widest maps.
   night.ghostAt=function(g,x,y,seat,p,dir,t,reduced){
-    const colors=paletteFor(seat,p.team),previous=c
+    const colors=paletteFor(seat,p.team,p.look),previous=c
     const bob=reduced?0:sin(t*4),wave=reduced?0:sin(t*6+.4)
     c=g;c.save();c.translate(x,y);c.scale(dir*.5,.5);c.translate(0,1.5*bob)
     c.lineCap=c.lineJoin='round'
@@ -771,10 +910,11 @@
       c.restore()
     }
     c.save();c.translate(0,-.5);c.scale(1.1,1.1)
-    headgear(seat,colors,.15*wave,p.team!=null)
+    headgear(hatFor(seat,p.look),colors,.15*wave,p.team!=null)
     c.restore()
     c.translate(-2,1);c.scale(1.1,1)
     expression(false,false,!reduced&&(t+seat*.47)%3.23<.09,0,1,.8,'#ed759b',false,0)
+    facewear(p.look?.face,colors)
     c.restore();c=previous
   }
   // Draw behind the whole cast so a jump over another player never paints
@@ -788,21 +928,36 @@
   }
   // Reuse the character's actual headgear and shading in both lobby lists.
   const portraits=new Map()
-  night.portrait=(i,team)=>{
-    const key=(team??-1)*palettes.length+i
+  night.portrait=(i,team,look)=>{
+    const hat=hatFor(i,look),suit=look?.suit||0
+    const key=[i,team,hat,look?.color||0,look?.face||0,suit].join(',')
     if(portraits.has(key))return portraits.get(key)
-    const palette=paletteFor(i,team)
+    const palette=paletteFor(i,team,look),previous=c
     c=night.make(144,120)
     c.lineCap=c.lineJoin='round'
-    c.translate(i===0?84:75,81);c.scale(4,4)
-    head(i,palette,.05*sin(i),0,.05,team!=null)
+    const scale=suit?3.75:4
+    c.translate(hat===0||hat===8||suit===2?84:75,suit?78:81);c.scale(scale,scale)
+    outfitBack(suit,palette,0)
+    head(hat,palette,.05*sin(i),0,.05,team!=null)
     expression(false,false,false,0,.6,-.1,palette[2],false,0)
+    outfitFront(suit,palette)
+    facewear(look?.face,palette)
     const src=c.canvas.toDataURL()
-    c=ctx
+    c=previous
+    if(portraits.size>=128)portraits.delete(portraits.keys().next().value)
     portraits.set(key,src)
     return src
   }
   c=ctx
+  // Anchor on the face, using art units and seconds like the battlefield.
+  night.modelAt=(g,x,y,scale,i,team,look,t=0)=>{
+    const previous=c
+    c=g;c.save();c.lineCap=c.lineJoin='round'
+    c.translate(x,y);c.scale(scale,scale)
+    night.actor({x:0,y:20,dir:1,ground:true,team,look,distance:0},i,t+.25,
+      {look:[.4,-.08],charge:0,recoil:0})
+    c.restore();c=previous
+  }
   night.actor=function(p,i,t,state){
     const {active,walking,running,alarm,hurt,pose,land,reduced,look,phase,item}=state
     const batting=active&&Tide.isSwing(item),stroke=batting?state.swing:null
@@ -812,7 +967,7 @@
     const power=stroke==null?state.charge:p.last
     const charge=strike?power*Math.max(0,1-(stroke??0)/strike):0
     const contact=pose?.contact,crush=pose?.squash||0
-    const colors=paletteFor(i,p.team)
+    const colors=paletteFor(i,p.team,p.look)
     const dir=active||hurt||pose?p.dir:Math.sign(look[0])||p.dir
     const aim=active&&phase==='aim'&&!walking&&p.ground&&!p.prep
     const armed=!running&&(item<2||item>=SHOTGUN)&&(aim||recoil>.1||stroke!=null)
@@ -873,9 +1028,13 @@
     }
 
     const sway=.082*sin(t*5+i)-charge*.27-lean*.13-(rolling?pose.spin*dir*.032:0)
-    head(i,colors,sway,landed*6+crush*12,.12*sin(t*7)+lean*.09+charge*.16+.5*landed+crush,p.team!=null)
+    const flutter=.12*sin(t*7)+lean*.09+charge*.16+.5*landed+crush
+    outfitBack(p.look?.suit,colors,flutter)
+    head(hatFor(i,p.look),colors,sway,landed*6+crush*12,flutter,p.team!=null)
     const blink=(pose&&landed>.52)||(!panic&&((t+.47*i)%3.23<.105||landed>.5))
     expression(aim,panic,blink,charge,clamp(look[0]*dir,-1,1)*1.65,clamp(look[1],-1,1)*1.24,colors[2],wince,startle)
+    outfitFront(p.look?.suit,colors)
+    facewear(p.look?.face,colors)
 
     if(!armed||!batting){
       const x=armed?-7-2*brace:2-reach,y=height-wave

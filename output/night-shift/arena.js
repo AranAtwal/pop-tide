@@ -88,6 +88,12 @@ const Tide = (() => {
     nearby: 1, gold: [DYNAMITE, AIRSTRIKE, 2],
     every: 3, health: true, bundle: [1, 2],
   }
+  const lookLimits = {color:6,hat:10,face:4,suit:4}
+  function validLook(look) {
+    return !!look && typeof look==='object' && !Array.isArray(look) &&
+      Object.keys(look).length===4 && Object.entries(lookLimits).every(([k,max])=>
+        Number.isInteger(look[k]) && look[k]>=0 && look[k]<=max)
+  }
   function validRules(r) {
     if (!r || r.version !== defaultRules.version || Object.keys(r).length !== Object.keys(defaultRules).length ||
         !Array.isArray(r.ammo) || r.ammo.length !== items.length ||
@@ -456,6 +462,7 @@ const Tide = (() => {
       queue: 0,
       takeoff: null,
       name: opts.names?.[i] || names[i],
+      look: validLook(opts.looks?.[i]) ? {...opts.looks[i]} : null,
       bot: i >= humans,
       ammo: rules.ammo.slice(),
       lastPower: [0, 0],
@@ -499,6 +506,9 @@ const Tide = (() => {
       serial: 0,
       over: '',
       ghost: null,
+      ticks: 0,
+      deaths: [],
+      scene: null,
       ghostQueue: [],
       lastGhost: -1,
       crates: startingCrates(players, heights, sea, seed, map >= AURORA, rules),
@@ -850,6 +860,13 @@ const Tide = (() => {
       directHit(target, rifleDamage(b.power))
       if (target.hp) pushBody(target,b.vx / weapons[SNIPER].speed * 42 * b.power,-76 * b.power)
     }
+    // Preserve victims beyond the sound event buffer for replay and reconnect.
+    function eliminated(p,cause,y=p.y) {
+      s.lost.push(p.name)
+      s.deaths.push({seat:players.indexOf(p),name:p.name,team:p.team,look:p.look,
+        cause,x:p.x,y,dir:['shot','slash','smash'].includes(cause)?active().dir:p.dir,
+        tick:s.ticks,tide:s.tide,cut:s.changes.length})
+    }
     function directHit(target, amount) {
       const damage = Math.min(target.hp, amount)
       target.hp -= damage
@@ -857,7 +874,7 @@ const Tide = (() => {
         active().damage += damage
         s.turnDamage += damage
       }
-      if (!target.hp) s.lost.push(target.name)
+      if (!target.hp) eliminated(target,s.item===SNIPER?'shot':s.item===KATANA?'slash':'smash')
       event('hurt', target.x, target.y - 58, damage, players.indexOf(target))
       s.result = 'HIT'
     }
@@ -879,7 +896,7 @@ const Tide = (() => {
         }
         p.hp -= hit
         if (p === active()) s.secondShell = false
-        if (!p.hp) s.lost.push(p.name)
+        if (!p.hp) eliminated(p,item===SHOTGUN?'shot':'blast')
         // Push away from the blast centre. An exact overlap keeps the old vertical launch.
         const nx = d ? (p.x - x) / d : 0
         const ny = d ? (bodyY(p) - y) / d : -1
@@ -1041,7 +1058,7 @@ const Tide = (() => {
     }
     function drown(p) {
       p.hp = 0
-      s.lost.push(p.name)
+      eliminated(p,'water',s.tide)
       event('splash', p.x, s.tide)
     }
     function supported(x, y, depth) {
@@ -1248,7 +1265,7 @@ const Tide = (() => {
         if (damaging) {
           const amount = Math.min(p.hp, Math.floor((dropSpeed - 500) / 7))
           p.hp -= amount
-          if (!p.hp) s.lost.push(p.name)
+          if (!p.hp) eliminated(p,'fall',foot)
           // Judge each landing separately. A lethal fall always ends control.
           const stopped = p === active() && (!p.hp || amount >= turnEndingFallDamage)
           const fall = stopped && s.phase === 'aim' ? 'turn' : stopped && canRetreat() ? 'retreat' : 'damage'
@@ -1327,7 +1344,7 @@ const Tide = (() => {
     }
     function advance() {
       plan = null
-      if (finishIfDecided()) return
+      if (!hasOpposition(players)) return wrapTurn()
       // Settle the entire rise before selecting a survivor. Tide casualties
       // never acquire or consume a turn, and never trigger a second rise.
       const level = nextTide()
@@ -1344,6 +1361,18 @@ const Tide = (() => {
           return
         }
       }
+      wrapTurn()
+    }
+    let shown = 0
+    function wrapTurn() {
+      if (s.deaths.length>shown) {
+        const final = !hasOpposition(players)
+        s.scene = {victims:s.deaths.slice(shown),final,elapsed:0,duration:final?4:2}
+        shown = s.deaths.length
+        s.phase = 'cinema'
+        return
+      }
+      if (finishIfDecided()) return
       if (!rules.ghosts) return handoff()
       // Join the rotation once, including eliminations from the tide. Keep
       // the last survivor's seat as the anchor until the delivery resolves.
@@ -1791,6 +1820,15 @@ const Tide = (() => {
     }
     function tick() {
       if (s.phase === 'end') return
+      s.ticks++
+      if (s.scene) {
+        s.scene.elapsed+=dt
+        if (s.scene.elapsed+1e-8>=s.scene.duration) {
+          s.scene=null
+          wrapTurn()
+        }
+        return
+      }
       if (s.ghost) return tickDelivery()
       for (const p of players) move(p)
       collidePlayers()
@@ -1844,7 +1882,11 @@ const Tide = (() => {
           const miss = (s.result === 'WIDE' || s.result === 'SPLASH') && !s.lost.length && !s.turnDamage
           settle(miss ? 0.55 : 1)
         }
-      } else if ((s.delay -= dt) <= 0 && players.every(settled)) advance()
+      } else if ((s.delay -= dt) <= 0 && players.every(settled)) {
+        // A late slide can end on the same tick as a drowning. Let the
+        // splash or impact play before cutting away from the battlefield.
+        if (!s.deaths.length || s.ticks-s.deaths.at(-1).tick>=.55/dt) advance()
+      }
     }
     return {
       s,
@@ -1867,6 +1909,6 @@ const Tide = (() => {
     }
   }
   return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
-    ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
+    validLook, lookLimits, ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

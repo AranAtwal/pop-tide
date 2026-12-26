@@ -4,7 +4,7 @@
   const {round:R,sin,cos,PI}=Math, main=document.querySelector('main')
   const {SHOTGUN,DYNAMITE,AIRSTRIKE,SNIPER,GOLF,KATANA,isSwing,raid}=Tide
   const {backdrop}=night
-  const playerInk=(p,i)=>p.team==null?shades[i][0]:night.teams.kits[p.team].ink
+  const playerInk=(p,i)=>p.team==null?shades[p.look?.color?p.look.color-1:i][0]:night.teams.kits[p.team].ink
   const liveFrame=frame
   const solo=Tide.openingMatch
   // Sample shots use the live simulation and mouse charge curve on the opening island.
@@ -48,7 +48,7 @@
         if(st.move&&p.x>=(st.map===Tide.CORAL?2495:720))cmd('move',0)
       }
       if(item===AIRSTRIKE&&i===59)cmd('place',st.map===Tide.CORAL?st.players[5].x:1028,500)
-      if(st.n>0)break
+      if(st.n>0||st.scene)break
       if(!(i%2))continue
       const events=st.events.filter(e=>e.id>eventID)
       eventID=st.serial
@@ -129,7 +129,7 @@
   // A local replay stores a small set of drawing inputs. No second simulation and no game-state writes.
   function record(t,d,events){
     if(online)return
-    if(s.ghost){
+    if(s.ghost||s.scene){
       if(capture){clip=capture;capture=null}
       return
     }
@@ -143,6 +143,7 @@
     const {players,turn,phase,n,move,clock,stamina,tide,seed,map,shots,item,retreat,changes,wind,crates,result,lost,turnDamage}=s
     capture.elapsed+=d
     capture.frames.push({t,at:capture.elapsed,d,events,state:{
+      ticks:s.ticks,deaths:s.deaths.slice(),
       players:players.map(p=>({...p,ammo:p.ammo.slice()})),n,turn,phase,move,clock,stamina,tide,seed,map,circuit:s.circuit,shots:shots.map(q=>({...q})),
       item,retreat,swing:s.swing,contactAngle:s.contactAngle,secondShell:s.secondShell,changes:changes.slice(),wind,crates:crates.map(c=>({...c})),result,lost:lost.slice(),turnDamage
     }})
@@ -155,7 +156,7 @@
   }
   function watch(){
     if(replay)return leaveReplay()
-    if(s.ghost)return
+    if(s.ghost||s.scene)return
     // A shortcut can arrive before the first animation frame of a match.
     if(!panel.open)prepareScene()
     if(!clip||(capture&&clip!==capture)||online||held||s.power||panel.open||s.move||s.tilt)return
@@ -781,7 +782,7 @@
     st.players.forEach((p,i)=>{
       if(!p.hp)return
       const a=x+p.x*k,b=y+p.y*k-1
-      if(p.team==null){disc(a,b,3,3,K);disc(a,b,2,2,shades[i][0])}
+      if(p.team==null){disc(a,b,3,3,K);disc(a,b,2,2,playerInk(p,i))}
       else night.teams.mark(g,p.team,a,b,.47)
       if(i===st.turn)rect(a-2,b-6,5,2,Y)
     })
@@ -1001,6 +1002,7 @@
     backdrop.save();backdrop.translate(left,top);backdrop.scale(scale,scale)
     backdrop.drawImage(night.terrain.canvas,0,0,game.width/2,game.height/2)
     backdrop.drawImage(night.front.canvas,0,0)
+    night.remains.ground(backdrop,st,reduced,scale)
     backdrop.restore()
     const preview=dynamitePreview(st),charge=st.shots[0]
     if(charge?.item===DYNAMITE)dangerRing(charge,camera,outsideCharge(st)?safeGreen:dangerRed)
@@ -1022,6 +1024,7 @@
     ctx.restore()
     const target=st.phase==='aim'&&aim(st.players[st.turn],t,st,preview)
     particles(d)
+    night.remains.air(g,st,reduced,scale)
     if(flyover!==null){
       const b=st.shots[0]
       flyover=b?.item===AIRSTRIKE?b.age:flyover+d
@@ -1095,6 +1098,37 @@
       if(online)lastSerial=s.serial
     }
   }
+  const sting=$('strike')
+  let playing=false
+  function stopSting(){
+    sting.pause()
+    playing=false
+  }
+  // Local dialogs freeze the simulation. Room menus keep running.
+  panel.addEventListener('beforetoggle',e=>{
+    if(e.newState==='open' && (!online || !ready))stopSting()
+  })
+  // Use the simulation clock, including when a client reconnects mid-scene.
+  function showScene(scene) {
+    if (!scene) {
+      if (playing) stopSting()
+      return false
+    }
+    const rate=scene.final?1:1.45
+    sting.volume=muted?0:.38*lastVolume/100*Math.min(1,(scene.duration-scene.elapsed)*4)
+    if (!playing) {
+      playing=true
+      $('review').hidden=true
+      main.classList.add('fired')
+      sting.playbackRate=rate
+      sting.currentTime=scene.elapsed*rate
+      sting.play().catch(()=>{})
+    } else if (Math.abs(sting.currentTime-scene.elapsed*rate)>.25) {
+      sting.currentTime=scene.elapsed*rate
+    }
+    night.cinema.draw(ctx,scene,reduced)
+    return true
+  }
   window.paintGame=function(t,d){
     night.delivery.sync()
     prepareScene()
@@ -1103,6 +1137,7 @@
     trackCamera(d,events,reduced)
     const view=night.syncInput?.()||s
     record(t,d,events)
+    if(showScene(s.scene))return
     if(clip&&$('review').textContent!==reviewLabel())$('review').textContent=reviewLabel()
     $('review').hidden=!!s.ghost||!clip||online||!!capture&&clip!==capture||!!clip.example&&!Tide.weapons[s.item]
     draw(view,t,d,events)

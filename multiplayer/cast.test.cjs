@@ -1,0 +1,56 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const Tide=require('../output/night-shift/arena')
+const look={color:6,hat:9,face:2,suit:3}
+const match=(count,opts={})=>Tide.make({count,humans:count,seed:32,map:2,looks:Array(count).fill(look),...opts})
+function until(g,check,max=1200){
+  for (let i=0; i<max && !check(g.s);i++)g.tick()
+  assert.ok(check(g.s),'Timed out in '+g.s.phase)
+}
+
+test('Only supported wardrobe combinations are copied to players',()=>{
+  assert.ok(Tide.validLook(look))
+  for (const invalid of [null,[],{...look,hat:11},{...look,suit:-1},{...look,face:'1'},
+    {...look,color:7},{...look,extra:1},{...look,face:0.4}]) assert.equal(Tide.validLook(invalid),false)
+  const g=match(2,{looks:[look,{...look,hat:100}]})
+  assert.deepEqual(g.s.players.map(p=>p.look),[look,null])
+  assert.notEqual(g.s.players[0].look,look)
+})
+
+test('Two simultaneous eliminations share one two-second scene before a full survivor turn',()=>{
+  const g=match(4),{s}=g
+  for(const i of [1,2])Object.assign(s.players[i],{y:s.tide+25,ground:false})
+  g.command('pass')
+  until(g,s=>s.scene)
+  assert.ok((s.ticks-s.deaths.at(-1).tick)*Tide.dt>=.55)
+  assert.deepEqual(s.scene.victims.map(v=>[v.seat,v.cause,v.look]),[[1,'water',look],[2,'water',look]])
+  assert.equal(s.scene.final,false)
+  const frozen=structuredClone([s.players,s.crates,s.turn,s.n,s.tide,s.clock])
+  for (const type of ['move','pass','ghostDrop','fire','jump'])g.command(type,1)
+  for(let i=0;i<239;i++)g.tick()
+  assert.ok(s.scene)
+  assert.deepEqual([s.players,s.crates,s.turn,s.n,s.tide,s.clock],frozen)
+  g.tick()
+  assert.deepEqual([s.phase,s.scene,s.turn,s.n,s.clock],['aim',null,3,1,35])
+  g.command('pass')
+  until(g,s=>s.ghost || s.scene)
+  assert.ok(s.ghost && !s.scene)
+})
+
+test('A lethal slash plays a four-second finale before the result, preserving team and look',()=>{
+  const g=match(2,{teamCount:2,teams:[0,1]}),{s}=g
+  g.mask.fill(0)
+  g.mask.fill(1,400*g.width)
+  s.players.forEach((p,i)=>Object.assign(p,{x:400+60*i,y:400,ground:true,hp:50}))
+  g.command('select',Tide.KATANA)
+  g.command('aim',1,0)
+  g.command('fire')
+  until(g,s=>s.scene)
+  const v=s.scene.victims[0]
+  assert.deepEqual([s.scene.final,s.scene.duration,v.seat,v.cause,v.team,v.look],[true,4,1,'slash',1,look])
+  for(let i=0;i<479;i++)g.tick()
+  assert.ok(!s.over && s.scene)
+  g.tick()
+  assert.deepEqual([s.phase,s.over,s.ghost,s.scene,s.n],['end','Team A wins!',null,null,0])
+  assert.equal(s.deaths.length,1)
+})

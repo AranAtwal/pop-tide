@@ -120,7 +120,7 @@ night.delivery = (() => {
     setText($('delivery-title'),label)
     const team=p.team==null?'':night.teams.kits[p.team].symbol+' '
     setText($('pilot-name'),team+p.name+(p.bot?' (CPU)':''))
-    $('pilot-name').style.color=p.team==null?night.shades[gh.seat][0]:night.teams.kits[p.team].ink
+    $('pilot-name').style.color=p.team==null?night.shades[p.look?.color?p.look.color-1:gh.seat][0]:night.teams.kits[p.team].ink
     cards(gh,enabled)
     if (drop.disabled===enabled) drop.disabled=!enabled
     setText(drop,gh.resolved?(wet?'Lost':'Landed'):gh.parcel?'In flight':(owner?'Drop  ':'')+clock+'s')

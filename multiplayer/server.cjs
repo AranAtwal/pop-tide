@@ -18,6 +18,7 @@ const server = http.createServer((req, res) => {
     css: 'text/css',
     js: 'text/javascript',
     woff2: 'font/woff2',
+    wav: 'audio/wav',
   }
   res.writeHead(200, { 'Content-Type': type[path.extname(name).slice(1)], 'Cache-Control': 'no-cache' })
   fs.createReadStream(path.join(site, name))
@@ -144,6 +145,7 @@ function info(r) {
       opts: r.match ? r.opts : {
         ...r.opts,
         teams,
+        looks: r.members.map(m=>m.look),
         selection: counts ? { ...r.selection, counts, mine: m.vote ?? null } : r.selection,
       },
     }),
@@ -247,6 +249,7 @@ ws.on('connection', (client, req) => {
           secret: returning ? msg.secret : randomBytes(20).toString('hex'),
           memberId: returning ? returning.memberId : r.nextMemberId++,
           team: returning ? returning.team : smallestTeam(r),
+          look: returning?.look ?? null,
         }
         r.members.push(m)
       }
@@ -263,6 +266,11 @@ ws.on('connection', (client, req) => {
       return
     }
     if (m.client !== client) return
+    if (!r.match && msg.type==='look') {
+      if (!Tide.validLook(msg.look)) return
+      m.look = msg.look
+      return info(r)
+    }
     if (!r.match && ['team', 'teamCount', 'turnOrder', 'shuffleTeams'].includes(msg.type))
       return editTeams(r, m, msg)
     if (msg.type === 'rules') {
@@ -286,6 +294,7 @@ ws.on('connection', (client, req) => {
         count: r.members.length,
         humans: r.members.length,
         names: r.members.map((p) => p.name),
+        looks: r.members.map(p=>p.look),
         // The first match uses the island everyone saw in the lobby.
         seed: r.match ? Math.floor(Math.random() * 100000) : r.opts.seed,
       }
@@ -297,7 +306,7 @@ ws.on('connection', (client, req) => {
       broadcast(r)
       return
     }
-    if (!r.match || msg.round !== r.round ||
+    if (!r.match || r.match.s.scene || msg.round !== r.round ||
         msg.turn !== r.match.s.n || !valid(msg)) return
     const {ghost,turn} = r.match.s
     if (r.members[ghost?.seat ?? turn] !== m || !!ghost !== msg.type.startsWith('ghost')) return
@@ -311,7 +320,7 @@ ws.on('connection', (client, req) => {
     if (!r.match) {
       r.members = r.members.filter((p) => p !== m)
       // A refresh can reclaim its assignment without reserving a seat or ballot.
-      r.departed.set(m.secret, { memberId: m.memberId, team: m.team, name: m.name })
+      r.departed.set(m.secret, { memberId: m.memberId, team: m.team, name: m.name, look: m.look })
       if (r.departed.size > 6) r.departed.delete(r.departed.keys().next().value)
     } else if (r.match.s.ghost) {
       if (r.members[r.match.s.ghost.seat] === m) r.match.command('ghostMove', 0)

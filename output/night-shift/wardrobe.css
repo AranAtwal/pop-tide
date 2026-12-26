@@ -1,0 +1,50 @@
+.night .lobby button.dress{
+  position:relative;background:#17152d;flex:none;padding:0;border:0;border-radius:8px;
+  box-shadow:inset 0 0 0 1px #676084;grid-row:1/3
+}
+.night .lobby button.dress::after{
+  content:'✎';position:absolute;right:-3px;bottom:-1px;font:700 12px/15px 'Segoe UI Symbol',sans-serif;
+  width:15px;border-radius:50%;color:#271a39;background:#ffda60
+}
+.night .lobby button.dress:hover{background:#614778;box-shadow:0 0 0 2px #ffda60}
+#wardrobe{
+  width:min(710px,95vw);background:#19172f;color:#fff4d2;border:2px solid #8075af;
+  border-radius:16px;box-shadow:0 0 0 5px #100d21;padding:18px;font:16px Round,sans-serif;
+  color-scheme:dark
+}
+#wardrobe::backdrop{background:#090720b0;backdrop-filter:blur(5px)}
+#wardrobe header,#wardrobe footer{display:flex;align-items:center;gap:12px}
+#wardrobe h1{margin:0;font:30px Pop}
+#wardrobe header span{margin-left:auto;color:#cbc4e7}
+#wardrobe section{display:grid;grid-template-columns:220px 1fr;gap:16px;margin:14px 0}
+#wardrobe article{display:grid;gap:10px}
+#wardrobe figure{
+  margin:0;background:radial-gradient(ellipse at 50% 42%,#74539a,#352e58);border-radius:12px;
+  display:grid;align-content:center;justify-items:center;gap:8px
+}
+#wardrobe canvas{width:100%;cursor:default}
+#wardrobe figcaption{padding:4px 12px;border-radius:12px;background:#1a1635}
+#wardrobe :is(select,button){
+  background:#383555;color:inherit;font:16px Round,sans-serif;border:2px solid transparent;
+  border-radius:8px;min-height:39px;padding:5px 10px;cursor:pointer
+}
+#wardrobe :is(select,button):focus-visible{outline:3px solid #80eaff;outline-offset:1px}
+#wardrobe button:hover{background:#5c4274}
+#wardrobe button[aria-pressed=true]{background:#5c4274;border-color:#ffdc68}
+#looks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#looks button{display:grid;place-items:center;gap:4px;font-size:14px;padding:5px 1px}
+#looks img{width:64px;max-width:100%}
+#wardrobe .feature:not([hidden]){display:grid;grid-template-columns:76px 42px minmax(0,1fr) 42px;gap:6px}
+#wardrobe .feature button{font:26px/1 Pop;padding:0}
+#wardrobe label{margin:0;color:#c5bfde}
+#wardrobe select{width:100%;text-align:center}
+#wardrobe #wear{margin-left:auto;color:#211832;background:#ffda60;font:20px Pop;padding:8px 24px}
+@media(max-width:660px){
+  #wardrobe{padding:12px}
+  #wardrobe section{grid-template-columns:1fr}
+  #wardrobe canvas{width:142px}
+  #wardrobe figure{padding-bottom:8px}
+  #wardrobe .feature:not([hidden]){grid-template-columns:65px 36px minmax(0,1fr) 36px}
+  #wardrobe #wear{padding-inline:10px}
+  #wardrobe footer{gap:6px}
+}

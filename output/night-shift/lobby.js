@@ -112,6 +112,7 @@ night.lobby = (() => {
 
   function setup() {
     const draft = {teamCount:0, turnOrder:'teams', ...opts, teams:opts.teams?.slice() || null,
+      looks:opts.looks?.slice() || [],
       rules:opts.rules || Tide.defaultRules, seed: Math.floor(Math.random()*100000)}
     const names = Tide.names.map((name,i) => opts.names?.[i] || name)
     let nickname = connectedName

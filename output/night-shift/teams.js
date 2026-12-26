@@ -51,7 +51,7 @@ night.teams = (() => {
       '<div id="turn-list" aria-live="polite"></div></div>')
   }
 
-  function draw(settings, names, assign) {
+  function draw(settings, names, assign, wear) {
     const {teamCount, turnOrder, teams} = settings
     $('team-count').value = teamCount || 0
     $('team-controls').hidden = !teamCount
@@ -74,10 +74,14 @@ night.teams = (() => {
     rows.forEach((row,i) => {
       const team = playing ? teams[i] : null
       const kit = kits[team]
-      row.style.setProperty('--team', kit ? kit.ink : colors[i])
+      const look = settings.looks?.[i]
+      const name = names[i] || Tide.names[i]
+      row.style.setProperty('--team', kit ? kit.ink : colors[look?.color ? look.color-1 : i])
       const portrait = row.querySelector('.portrait')
-      const src = night.portrait(i,team)
+      const src = night.portrait(i,team,look)
       if (portrait.src !== src) portrait.src = src
+      if (!inRoom || seat===i)
+        night.wardrobe.bind(portrait,i,name,team,look,choice=>wear(i,choice))
       let badge = row.querySelector('.team-badge')
       if (!playing) { badge?.remove(); return }
       const canPick = !inRoom || host || seat === i
@@ -86,7 +90,6 @@ night.teams = (() => {
         badge.className = 'team-badge'
         row.append(badge)
       }
-      const name = names[i] || Tide.names[i]
       badge.title = label(team)
       if (canPick) {
         if (badge.options.length !== teamCount)
@@ -127,7 +130,7 @@ night.teams = (() => {
       const el = document.createElement('span')
       el.style.color = kits[teams[i]].ink
       const img = document.createElement('img')
-      img.src = night.portrait(i,teams[i])
+      img.src = night.portrait(i,teams[i],settings.looks?.[i])
       img.alt = names[i] || Tide.names[i]
       el.title = img.alt + ' · ' + label(teams[i])
       el.append(img, kits[teams[i]].symbol)
@@ -156,7 +159,9 @@ night.teams = (() => {
           }
         }
       }
-      draw(draft,names?.slice(0,draft.count),(i,team)=>{draft.teams[i]=team; update()})
+      draw(draft,names?.slice(0,draft.count),
+        (i,team)=>{draft.teams[i]=team; update()},
+        (i,look)=>{draft.looks[i]=look; update()})
     }
     $('team-count').onchange = e => {
       draft.teamCount = +e.target.value
@@ -188,11 +193,13 @@ night.teams = (() => {
         $('shuffle-teams').onclick = () => send({type:'shuffleTeams'})
       }
     }
-    const key = JSON.stringify([$('roster').dataset.key,settings.teamCount,settings.turnOrder,settings.teams])
+    const key = JSON.stringify([$('roster').dataset.key,settings.teamCount,settings.turnOrder,settings.teams,settings.looks])
     // Ballots and rules updates shouldn't redraw or re-announce the turn list.
     if ($('roster').dataset.formation === key && (!settings.teamCount || new Set(settings.teams).size===settings.teamCount)) return
     $('roster').dataset.formation = key
-    draw(settings,roster.map(p=>p.name),(i,team)=>send({type:'team',memberId:roster[i].memberId,team}))
+    draw(settings,roster.map(p=>p.name),
+      (i,team)=>send({type:'team',memberId:roster[i].memberId,team}),
+      (_,look)=>send({type:'look',look}))
   }
   return {setup,room,kits,label,mark,markSize}
 })()

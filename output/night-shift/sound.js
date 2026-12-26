@@ -1,4 +1,4 @@
-// All sounds are made locally, including the non-verbal character calls.
+// Procedural effects and non-verbal character calls. The cinema has its own recorded sting.
 night.voice = (() => {
   const {SHOTGUN,DYNAMITE,AIRSTRIKE}=Tide
   let bus,noise,reflections,previous=-1,phase='',fuse=-1,tick=-1,direction=0,lastDrop=-1
