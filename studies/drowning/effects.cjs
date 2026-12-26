@@ -1,5 +1,4 @@
 // Original, procedurally generated effects. No backing track.
-const fs=require('node:fs')
 const path=require('node:path')
 const {execFileSync}=require('node:child_process')
 const out=path.resolve('output/drowning')
@@ -7,12 +6,14 @@ const ffmpeg=path.join(out,'node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe'
 const rate=48000
 const {sin,PI,exp,min,max}=Math
 function effects(ending){
-  const stereo=new Float32Array(rate*5*2)
+  const flex=ending==='flex'
+  const duration=flex?6:5
+  const stereo=new Float32Array(rate*duration*2)
   let seed=17
   const random=()=> (seed=seed*16807%2147483647)/2147483647
   function play(time,duration,gain,pan,wave) {
     const offset=Math.round(time*rate)
-    for(let k=0;k<duration*rate&&offset+k<rate*5;k++){
+    for(let k=0;k<duration*rate&&offset+k<stereo.length/2;k++){
       const t=k/rate,u=t/duration,i=2*(offset+k)
       const v=gain*wave(t,u)*min(1,t*550,(duration-t)*270)
       stereo[i]+=v*Math.sqrt(1-pan)
@@ -57,22 +58,46 @@ function effects(ending){
     }
   }
   for(const s of [-1,1]){
-    for(let t=0;t<5;t+=1.14)noise(t+.14*s+.14,1.44,.034,s*.86,.09,.38)
+    for(let t=0;t<duration;t+=1.14)noise(t+.14*s+.14,1.44,.034,s*.86,.09,.38)
   }
-  glint(.198,.04)
-  noise(.67,.42,.113,0,.096,.19)
-  for(const i of [0,1]){
-    const t=1.52+i*.36,pan=i?.56:-.56
-    squeak(t-.123,pan,1.25-i*.21)
-    chirp(t+.023,.15,.32,pan,268,1032)
-    splash(t+.437,pan,.42)
+  if(flex){
+    // Wind up, show off, then two rubber stoppers and a sputtering leak.
+    noise(.53,.48,.19,0,.14,.21)
+    chirp(.925,.154,.21,0,190,65)
+    glint(1.033,.04)
+    for(const [t,pan] of [[1.74,-.46],[2.73,.46]]){
+      let phase=0
+      play(t-.335,.326,.059,pan,(x,u)=>{
+        phase+=2*PI*(306+490*u*u+21*sin(143*x))/rate
+        return (sin(phase)+.35*sin(3*phase))*u**.44
+      })
+      chirp(t,.084,.41,pan,430,2021)
+      chirp(t,.156,.358,pan,320,54)
+      noise(t+.03,.73,.331,pan,.64,.086)
+      let flutter=0
+      play(t+.072,.611,.155,pan,(x,u)=>{
+        flutter+=2*PI*(103+493*(1-u)**2+28*sin(91*x))/rate
+        return (sin(flutter)+.29*sin(3*flutter))*(.67+.32*sin(123*x))*(1-u*u)
+      })
+      splash(t+.65,pan,.283)
+    }
+  }else{
+    glint(.198,.04)
+    noise(.67,.42,.113,0,.096,.19)
+    for(const i of [0,1]){
+      const t=1.52+i*.36,pan=i?.56:-.56
+      squeak(t-.123,pan,1.25-i*.21)
+      chirp(t+.023,.15,.32,pan,268,1032)
+      splash(t+.437,pan,.42)
+    }
   }
-  noise(2.32,.22,.15,0,.182,.11)
-  chirp(2.445,.118,.148,0,390,127)
-  chirp(2.542,.122,.104,0,162,504)
-  chirp(2.773,.265,.143,0,748,95)
-  splash(2.971,0,1.1)
-  for (const t of [3.31,3.46,3.535])chirp(t,.159,.106,.16,176,537)
+  const lag=flex?1:0
+  noise(2.32+lag,.22,.15,0,.182,.11)
+  chirp(2.445+lag,.118,.148,0,390,127)
+  chirp(2.542+lag,.122,.104,0,162,504)
+  chirp(2.773+lag,.265,.143,0,748,95)
+  splash(2.971+lag,0,1.1)
+  for (const t of [3.31,3.46,3.535])chirp(t+lag,.159,.106,.16,176,537)
   if (ending==='hat'){
     splash(3.73,.29,.46)
     chirp(3.801,.167,.137,.24,438,1072)
@@ -80,17 +105,18 @@ function effects(ending){
     squeak(4.381,.21,.90)
     glint(4.523,.23)
   }else{
-    chirp(3.671,.204,.237,.04,226,908)
-    splash(3.725,0,.34)
-    squeak(4.226,-.37,.8)
-    glint(4.543,.05)
+    chirp(3.671+lag,.204,.237,.04,226,908)
+    splash(3.725+lag,0,.34)
+    squeak(4.226+lag,-.37,flex?.64:.8)
+    glint(4.543+lag,.05)
   }
   for(let i=0;i<stereo.length;i++)stereo[i]=.86*Math.tanh(stereo[i]*1.45)
-  // Leave one AAC packet of headroom so the video sets the five-second end.
-  return Buffer.from(stereo.buffer,0,233*1024*2*4)
+  // Leave one AAC packet of headroom so the video sets the end time.
+  return Buffer.from(stereo.buffer,0,(Math.floor(rate*duration/1024)-1)*1024*2*4)
 }
-for (const cut of ['hat','bob']) {
-  const name=path.join(out,cut==='hat'?'finders-keepers.mp4':'the-empty-hat.mp4')
+const files={hat:'finders-keepers.mp4',bob:'the-empty-hat.mp4',flex:'the-empty-hat-flex.mp4'}
+for (const cut of process.argv.includes('--flex')?['flex']:['hat','bob']) {
+  const name=path.join(out,files[cut])
   execFileSync(ffmpeg,['-loglevel','error','-y','-i',path.join(out,cut+'-silent.mp4'),'-f','f32le','-ar',String(rate),'-ac','2','-i','-','-c:v','copy','-c:a','aac','-b:a','192k','-movflags','+faststart',name],{input:effects(cut)})
   console.log(name)
 }

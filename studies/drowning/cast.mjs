@@ -58,7 +58,7 @@ export function cap(parent) {
 export function mochi(parent) {
   const body=group(parent)
   ball(body,lemon,0,0,0,1.04,.97,.94)
-  const eyes=[],arms=[],ants=[]
+  const eyes=[],arms=[],ants=[],gloves=[]
   for(const s of [-1,1]){
     const eye=group(body,s*.378,.026,.799)
     eye.rotation.y=s*.25
@@ -78,6 +78,7 @@ export function mochi(parent) {
     ball(glove,lemon,0,0,0,.204,.187,.191)
     ball(glove,lemon,-s*.075,.116,.095,.113,.159,.11).rotation.z=s*.38
     arms.push(arm)
+    gloves.push(glove)
     const ant=group(body,s*.52,.67,-.37)
     arc(ant,navy,.036,[[0,0,0],[s*.12,.46,0],[s*.48,.74,.05]])
     ball(ant,lemon,s*.48,.74,.05,.134)
@@ -90,7 +91,7 @@ export function mochi(parent) {
   const mouth=group(body,0,-.556,.797)
   ball(mouth,navy,0,0,0,.17,.195,.073)
   ball(mouth,0xff4d64,0,-.096,.055,.116,.059,.031)
-  return {body,eyes,arms,ants,mouth,smile}
+  return {body,eyes,arms,ants,mouth,smile,gloves}
 }
 export function floatie(scene) {
   const root=group(scene)

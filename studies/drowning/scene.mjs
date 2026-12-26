@@ -1,12 +1,13 @@
 import * as T from 'three'
 import {mochi,cap,floatie,ball,group} from './cast.mjs'
 import {bay} from './bay.mjs'
+import {flexPose} from './flex.mjs'
 
 // Two five-second cuts share the setup. Poses depend only on the timecode.
 const {PI,sin,cos,max,min}=Math
 const clamp=x=>max(0,min(x,1))
 const mix=(a,b,t)=>a+(b-a)*t
-export function stage(canvas) {
+export function stage(canvas,showOff=false) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(33,16/9,.1,75)
   scene.background=new T.Color(0x240f4b)
@@ -19,6 +20,7 @@ export function stage(canvas) {
   }
   const hero=mochi(scene),hat=cap(scene),ducks=[floatie(scene),floatie(scene)]
   const {body,arms,eyes,ants,mouth,smile}=hero
+  const flex=showOff && flexPose(scene,hero,ducks)
   const drops=[]
   function spray(x,z,start,count,height,speed) {
     for(let i=0;i<count;i++){
@@ -28,14 +30,21 @@ export function stage(canvas) {
         vy:height*(.47+.53*sin(i*17.9)**2),size:.031+.069*cos(i*7.3)**2})
     }
   }
-  spray(-2.19,.17,1.965,21,3.85,1.45)
-  spray(2.19,.17,2.32,21,3.85,1.45)
+  if(showOff) {
+    spray(-1.94,.43,1.39,15,2.91,1.26)
+    spray(1.94,.43,2.38,15,2.91,1.26)
+  }else{
+    spray(-2.19,.17,1.965,21,3.85,1.45)
+    spray(2.19,.17,2.32,21,3.85,1.45)
+  }
   spray(0,0,2.965,80,6.25,3.28)
   spray(0,0,3.04,47,3.95,4.48)
   const sparkle=group(scene)
   for(let i=0;i<4;i++) ball(sparkle,0xffffff,0,0,0,.016,i%2?.11:.215,.018).rotation.z=i*PI/4
 
-  return function frame(t,cut) {
+  return function frame(time,cut) {
+    // Reserve an extra second for the flex. Keep the fall and hat reveal in sync.
+    const t=showOff?time-1:time
     const step=(a,b)=>{const u=clamp((t-a)/(b-a));return u*u*(3-2*u)}
     const beat=(a,b,c)=>step(a,b)*(1-step(b,c))
     const lift=step(.64,1.1),shock=step(1.62,1.79),panic=step(2.03,2.22)
@@ -126,6 +135,7 @@ export function stage(canvas) {
     camera.position.set(.43*snug-.31*face+end*.51,1.78-.52*snug-.55*face-.63*end,distance)
     camera.lookAt(0,1.025-.13*snug-.12*face-.41*end,.18*end)
     camera.rotateZ(-.045*snug+.043*face+.017*sin(54*t)*beat(2.9,3,3.25))
+    if(flex)flex(time,camera,hat,sparkle)
     sea(t,ducks.map(d=>d.root))
     renderer.render(scene,camera)
   }
