@@ -1,13 +1,13 @@
 import * as T from 'three'
 
 // Model space is the road plane, nose to -X. The cast sits at the root.
-export function convertible(parent) {
+export function convertible(parent,vintage=false) {
   const root=new T.Group(), wheels=[]
   parent.add(root)
   const finish=(color,shine=0x707070)=>new T.MeshPhongMaterial({
     color,specular:shine,shininess:49
   })
-  const paint=finish(0x00c9bb,0xe3ffff), shade=finish(0x006a83)
+  const paint=finish(vintage?0x111b2a:0x00c9bb,0xe3ffff), shade=finish(vintage?0x251e20:0x006a83)
   const chrome=finish(0xc2e9f6,0xffffff), ink=finish(0x161831,0x26263b)
   const ivory=finish(0xfff2cb), red=finish(0xff2747), gold=finish(0xffaa15)
   const light=new T.MeshBasicMaterial({color:0xfffbd6})
@@ -52,7 +52,7 @@ export function convertible(parent) {
   panel(body,paint,1.74,.08)
   bulb(root,ink,0,.52,0,3.1,.18,.67)
   bulb(root,shade,.26,1.43,0,1.53,.07,.85)
-  const seat=bulb(root,ivory,1.36,1.51,0,.238,.429,.799)
+  const seat=bulb(root,vintage?shade:ivory,1.36,1.51,0,.238,.429,.799)
   seat.rotation.z=-.18
   bulb(root,paint,-2.13,1.383,0,1.04,.093,.784)
   bulb(root,chrome,-2.21,1.467,0,.89,.04,.045)
@@ -75,20 +75,24 @@ export function convertible(parent) {
     // The side spear rises over the tail fin, with the door badge centred below.
     const fin=new T.Shape()
     fin.moveTo(1.7,1.32)
-    fin.quadraticCurveTo(2.65,1.42,3.355,1.828)
+    fin.quadraticCurveTo(2.65,1.42,3.355,vintage?1.42:1.828)
     fin.lineTo(3.147,1.147)
     fin.lineTo(1.7,1.32)
     panel(fin,paint,.133,.047,s*.827)
     trim(chrome,.034,[-3.17,1.324,s*.913],[-1.14,1.38,s*.937],
-      [1.64,1.38,s*.941],[2.6,1.555,s*.935],[3.38,1.86,s*.905])
-    bulb(root,red,3.242,1.393,s*.831,.127,.345,.147).rotation.z=-.26
+      [1.64,1.38,s*.941],[2.6,vintage?1.425:1.555,s*.935],[3.38,vintage?1.46:1.86,s*.905])
+    bulb(root,red,3.242,vintage?1.09:1.393,s*.831,.127,.345,.147).rotation.z=-.26
     bulb(root,chrome,-3.21,1.174,s*.707,.174,.259,.246)
     bulb(root,light,-3.342,1.182,s*.707,.072,.19,.181)
     bulb(root,ivory,-.043,.589,s*.948,1.318,.033,.03)
     bulb(root,chrome,.924,1.205,s*.956,.196,.042,.046)
-    bulb(root,gold,.033,.974,s*.951,.253,.253,.041)
-    bulb(root,shade,.033,.974,s*.982,.229,.229,.032)
-    panel(star,ivory,.015,.012,s*1.015)
+    if(vintage){
+      bulb(root,chrome,-.38,1.205,s*.956,.196,.042,.046)
+    }else{
+      bulb(root,gold,.033,.974,s*.951,.253,.253,.041)
+      bulb(root,shade,.033,.974,s*.982,.229,.229,.032)
+      panel(star,ivory,.015,.012,s*1.015)
+    }
 
     // Split screen, low enough that the hero can wave over it.
     trim(chrome,.038,[-1.258,1.39,s*.833],[-.94,2.036,s*.772],[-.905,2.07,s*.742])
