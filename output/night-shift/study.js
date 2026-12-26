@@ -1135,11 +1135,12 @@
       if (skip.disabled!==voted) skip.disabled=voted
       if (!reduced) skip.style.setProperty('--left',100*(1-scene.elapsed/scene.duration)+'%')
     }
-    // The drowning gag has its own effects. In a duel the result gets
-    // the last four seconds. Bowling still lines its impact up at 40%.
+    // Motorcade is silent. Only its winner reveal gets the four-second sting.
+    // The drowning gag has its own effects. Bowling hits at 40%.
     const inWater=scene.drowning && scene.elapsed<Tide.sceneSeconds.water
     const audio=inWater?splash:sting
-    const cueStart=scene.drowning ? (inWater?0:Tide.sceneSeconds.water) : scene.duration*.4-1.6
+    const cueStart=scene.motorcade ? Tide.sceneSeconds.sniper :
+      scene.drowning ? (inWater?0:Tide.sceneSeconds.water) : scene.duration*.4-1.6
     const cueTime=scene.elapsed-cueStart
     if (playing && playing!==audio) stopCue()
     if (cueTime>=0 && cueTime<(inWater?Tide.sceneSeconds.water:4)) {

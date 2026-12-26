@@ -124,7 +124,7 @@ const Tide = (() => {
       rules.nearby === i || rules.gold.includes(i) || (rules.every && rules.bundle.includes(i)))
   }
   const ghostSeconds = 8
-  const sceneSeconds = {single:5,water:6,multi:7,final:10}
+  const sceneSeconds = {single:5,water:6,sniper:6,multi:7,final:10}
   function auroraGround(seed) {
     const {width,height}=dimensions(AURORA)
     const mask=new Uint8Array(width*height), heights=[]
@@ -863,9 +863,10 @@ const Tide = (() => {
       if (target.hp) pushBody(target,b.vx / weapons[SNIPER].speed * 42 * b.power,-76 * b.power)
     }
     // Preserve victims beyond the sound event buffer for replay and reconnect.
-    function eliminated(p,cause,y=p.y) {
+    function eliminated(p,cause,{y=p.y,weapon}={}) {
       s.lost.push(p.name)
       s.deaths.push({seat:players.indexOf(p),name:p.name,team:p.team,look:p.look,
+        ...(weapon!=null ? {weapon,attacker:s.turn} : {}),
         cause,x:p.x,y,dir:['shot','slash','smash'].includes(cause)?active().dir:p.dir,
         tick:s.ticks,tide:s.tide,cut:s.changes.length})
     }
@@ -876,7 +877,7 @@ const Tide = (() => {
         active().damage += damage
         s.turnDamage += damage
       }
-      if (!target.hp) eliminated(target,s.item===SNIPER?'shot':s.item===KATANA?'slash':'smash')
+      if (!target.hp) eliminated(target,s.item===SNIPER?'shot':s.item===KATANA?'slash':'smash',{weapon:s.item})
       event('hurt', target.x, target.y - 58, damage, players.indexOf(target))
       s.result = 'HIT'
     }
@@ -898,7 +899,7 @@ const Tide = (() => {
         }
         p.hp -= hit
         if (p === active()) s.secondShell = false
-        if (!p.hp) eliminated(p,item===SHOTGUN?'shot':'blast')
+        if (!p.hp) eliminated(p,item===SHOTGUN?'shot':'blast',{weapon:item})
         // Push away from the blast centre. An exact overlap keeps the old vertical launch.
         const nx = d ? (p.x - x) / d : 0
         const ny = d ? (bodyY(p) - y) / d : -1
@@ -1060,7 +1061,7 @@ const Tide = (() => {
     }
     function drown(p) {
       p.hp = 0
-      eliminated(p,'water',s.tide)
+      eliminated(p,'water',{y:s.tide})
       event('splash', p.x, s.tide)
     }
     function supported(x, y, depth) {
@@ -1267,7 +1268,7 @@ const Tide = (() => {
         if (damaging) {
           const amount = Math.min(p.hp, Math.floor((dropSpeed - 500) / 7))
           p.hp -= amount
-          if (!p.hp) eliminated(p,'fall',foot)
+          if (!p.hp) eliminated(p,'fall',{y:foot})
           // Judge each landing separately. A lethal fall always ends control.
           const stopped = p === active() && (!p.hp || amount >= turnEndingFallDamage)
           const fall = stopped && s.phase === 'aim' ? 'turn' : stopped && canRetreat() ? 'retreat' : 'damage'
@@ -1375,9 +1376,10 @@ const Tide = (() => {
         const final = !hasOpposition(players)
         const victims = s.deaths.slice(shown)
         const drowning = victims.length===1 && victims[0].cause==='water'
+        const motorcade = victims.length===1 && victims[0].cause==='shot' && victims[0].weapon===SNIPER
         const duration = final ? sceneSeconds.final : victims.length>1 ? sceneSeconds.multi :
-          drowning ? sceneSeconds.water : sceneSeconds.single
-        s.scene = {victims,final,drowning,elapsed:0,duration}
+          drowning ? sceneSeconds.water : motorcade ? sceneSeconds.sniper : sceneSeconds.single
+        s.scene = {victims,final,drowning,motorcade,elapsed:0,duration}
         shown = s.deaths.length
         s.phase = 'cinema'
         return

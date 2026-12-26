@@ -84,6 +84,83 @@ test('Duel drownings include the six-second gag and four seconds for the winner'
   assert.deepEqual([s.over,s.scene,s.ghost],['Mochi wins!',null,null])
 })
 
+function firingLine(count,opts={}) {
+  const g=match(count,opts)
+  g.mask.fill(0)
+  g.mask.fill(1,400*g.width)
+  g.s.players.forEach((p,i)=>Object.assign(p,{x:400+300*i,y:400,ground:true}))
+  return g
+}
+function fireAtNext(g,hp,item=Tide.SNIPER) {
+  g.s.players[g.s.turn+1].hp=hp
+  g.command('select',item)
+  g.command('aim',1,0)
+  if (item===Tide.SNIPER) g.command('charge','mouse')
+  g.command('fire')
+  assert.equal(g.s.shots[0].item,item)
+}
+
+test('Motorcade names the shooter and victim at impact and hands off after six seconds',()=>{
+  const g=firingLine(4),{s}=g
+  g.command('pass')
+  until(g,s=>s.turn===1)
+  fireAtNext(g,20)
+  until(g,s=>s.deaths.length)
+  const v=s.deaths[0]
+  assert.deepEqual([v.cause,v.weapon,v.attacker,v.seat],['shot',Tide.SNIPER,1,2])
+  until(g,s=>s.scene)
+  assert.deepEqual(s.scene.victims,[v])
+  assert.deepEqual([s.scene.motorcade,s.scene.drowning,s.scene.final,s.scene.duration],[true,false,false,6])
+  assert.equal(Tide.sceneSeconds.sniper,6)
+  for(let i=0;i<6*120-1;i++)g.tick()
+  assert.ok(s.scene)
+  g.tick()
+  assert.deepEqual([s.scene,s.turn,s.clock],[null,3,35])
+})
+
+test('A sniper finale includes the winner in a single skippable ten-second scene',()=>{
+  const g=firingLine(2),{s}=g
+  fireAtNext(g,20)
+  until(g,s=>s.scene)
+  assert.deepEqual([s.scene.motorcade,s.scene.victims[0].attacker,s.scene.final,s.scene.duration],[true,0,true,10])
+  for(let i=0;i<6*120;i++)g.tick()
+  assert.ok(!s.over && s.scene)
+  g.skipScene()
+  g.tick()
+  assert.deepEqual([s.scene,s.over,s.ghost],[null,'Pip wins!',null])
+})
+
+test('A shotgun kill shares the shot cause but plays the regular single elimination',()=>{
+  const g=firingLine(3),{s}=g
+  fireAtNext(g,10,Tide.SHOTGUN)
+  until(g,s=>s.phase==='aim' && s.secondShell)
+  g.command('pass')
+  until(g,s=>s.scene)
+  const v=s.scene.victims[0]
+  assert.deepEqual([v.cause,v.weapon,v.attacker,s.scene.motorcade,s.scene.duration],['shot',Tide.SHOTGUN,0,false,5])
+})
+
+test('Rifle recoil over a ledge keeps drowning and group scenes even when the target dies',()=>{
+  for(const lethal of [false,true]) {
+    const g=firingLine(4),{s}=g
+    for(let y=400;y<g.height;y++)g.mask.fill(0,y*g.width,y*g.width+395)
+    fireAtNext(g,lethal?20:100)
+    until(g,s=>s.scene)
+    assert.deepEqual(s.scene.victims.map(v=>v.cause),lethal?['shot','water']:['water'])
+    assert.equal(s.scene.victims.at(-1).weapon,undefined)
+    assert.deepEqual([s.scene.motorcade,s.scene.drowning,s.scene.duration],[false,!lethal,lethal?7:6])
+  }
+})
+
+test('A nonlethal rifle shot and a lethal shot with scenes disabled both hand off directly',()=>{
+  for(const cutscenes of [false,true]) {
+    const g=firingLine(3,{rules:{...Tide.defaultRules,cutscenes}}),{s}=g
+    fireAtNext(g,cutscenes?100:20)
+    until(g,s=>s.scene || s.n)
+    assert.deepEqual([s.scene,s.turn,s.players[1].hp],[null,cutscenes?1:2,cutscenes?76:0])
+  }
+})
+
 test('Cutscenes off retains eliminations, ghost choice and results without a cinema delay',()=>{
   for (const ghosts of [true,false]) {
     const g=match(4,{rules:{...Tide.defaultRules,cutscenes:false,ghosts}}),{s}=g

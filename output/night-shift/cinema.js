@@ -386,11 +386,63 @@ night.cinema = (() => {
       if(kit)night.teams.mark(g,v.team,left+67,796,1.7)
     }
   }
+  function cast({name,team,look},seat){
+    const swatch=night.teams.kits[team]?.swatch ?? ((look?.color || seat+1)-1)
+    return {name,seat,team,look,swatch}
+  }
+  function motorcadeStill(g,shooter,rider){
+    const still=document.getElementById('motorcade-still')
+    if(!still.naturalWidth)return
+    // The neutral plate has empty spaces behind the fence and car door.
+    g.save()
+    g.translate(200,0)
+    g.scale(1200/1280,900/960)
+    g.drawImage(still,0,0)
+    function sprite(p,x,y,scale,edge){
+      g.save()
+      g.beginPath();g.rect(0,0,1280,edge);g.clip()
+      g.translate(x,y);g.scale(-1,1)
+      night.modelAt(g,0,0,scale,p.seat,p.team,p.look,0)
+      g.restore()
+    }
+    sprite(rider,732,437,5.5,489)
+    sprite(shooter,967,208,4.5,252)
+    g.translate(903,258)
+    g.rotate(-.32)
+    g.scale(-1,1)
+    g.drawImage(night.icons[Tide.SNIPER],-75,-75,150,150)
+    g.restore()
+  }
+  function motorcade(g,shooter,rider,seconds,reduced){
+    // Preserve the entire 4:3 frame in the 16:9 game. Hold just before
+    // the flash for reduced motion, even during a match-ending shot.
+    const pose=window.EmptyHat?.pose(rider,reduced?57/18:seconds,shooter)
+    g.fillStyle='#0c0909'
+    g.fillRect(0,0,1600,900)
+    if(pose)g.drawImage(pose,200,0,1200,900)
+    else motorcadeStill(g,shooter,rider)
+    g.fillStyle=gradient(g,741,159,[[0,'#0c090900'],[.62,'#0c0909da'],[1,'#0c0909']])
+    g.fillRect(200,741,1200,159)
+    g.textAlign='center'
+    g.font='34px Pop, sans-serif'
+    g.fillStyle=gold
+    g.fillText('SNIPED',800,858)
+    g.font='46px Pop, sans-serif'
+    for(const p of [shooter,rider]){
+      const kit=night.teams.kits[p.team]
+      const width=min(370,g.measureText(p.name).width)
+      const left=p===shooter?627-width:881
+      night.modelAt(g,left+38,849,2.12,p.seat,p.team,p.look,0)
+      if(kit)night.teams.mark(g,p.team,left+64,861,1.65)
+      g.fillStyle=kit?.ink||night.shades[p.swatch][0]
+      g.fillText(p.name,left+88+width/2,859,width)
+    }
+  }
   // A compact credit keeps the face, both valves and the floating hat clear.
   function drowning(g,victim,seconds,reduced){
     const kit=night.teams.kits[victim.team]
-    const swatch=kit?.swatch ?? ((victim.look?.color || victim.seat+1)-1)
-    const pose=window.EmptyHat?.pose({...victim,swatch},reduced?2.5:seconds)
+    const actor=cast(victim,victim.seat)
+    const pose=window.EmptyHat?.pose(actor,reduced?2.5:seconds)
     const still=document.getElementById('drowning-still')
     if(pose || still.naturalWidth)g.drawImage(pose||still,0,0,1600,900)
     else {
@@ -405,7 +457,7 @@ night.cinema = (() => {
     night.modelAt(g,left+39,854,2.12,victim.seat,victim.team,victim.look,0)
     if(kit)night.teams.mark(g,victim.team,left+64,866,1.65)
     g.textAlign='left'
-    g.fillStyle=kit?.ink||night.shades[swatch][0]
+    g.fillStyle=kit?.ink||night.shades[actor.swatch][0]
     g.fillText(victim.name,left+88,861,width)
     g.font='33px Pop, sans-serif'
     g.fillStyle=gold
@@ -435,11 +487,16 @@ night.cinema = (() => {
     g.clearRect(0,0,1600,900)
     g.imageSmoothingEnabled=true
     g.lineJoin='round'
-    if(scene.drowning){
-      drowning(g,victims[0],scene.elapsed,reduced)
-      if(final && scene.elapsed>=Tide.sceneSeconds.water){
+    if(scene.drowning || scene.motorcade){
+      const victim=victims[0]
+      const length=scene.motorcade?Tide.sceneSeconds.sniper:Tide.sceneSeconds.water
+      if(scene.motorcade){
+        const shooter=cast(players[victim.attacker],victim.attacker)
+        motorcade(g,shooter,cast(victim,victim.seat),scene.elapsed,reduced)
+      }else drowning(g,victim,scene.elapsed,reduced)
+      if(final && scene.elapsed>=length){
         const winner=players.find(p=>p.hp)
-        if(winner)result(g,winner,scene.elapsed-Tide.sceneSeconds.water,reduced)
+        if(winner)result(g,winner,scene.elapsed-length,reduced)
       }
       g.restore()
       return

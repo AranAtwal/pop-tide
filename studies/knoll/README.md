@@ -1,6 +1,21 @@
 # Motorcade
 
-The current sniper study is a six-second silent home movie, rendered from the Pop Tide cast. The camera follows Mochi's convertible past a sign. Pip appears behind the fence, fires once and ducks away. The driver looks back and accelerates as the camera falls behind. There is no second shooter or title card.
+A single direct sniper kill in Night Shift plays a six-second silent home movie with the actual shooter and victim. Team colours override personal colours. A match-ending kill adds the four-second winner reveal and its usual sound. All ten seconds use the same skip vote. Multiple eliminations retain the group scene, including when the shooter drowns from recoil.
+
+The standalone preview uses Pip and Mochi. The camera follows Mochi's convertible past a sign. Pip appears behind the fence, fires once and ducks away. The driver looks back and accelerates as the camera falls behind. There is no second shooter or title card.
+
+## Rebuild and test the game
+
+Use the [drowning setup](../drowning/README.md) for dependencies. The two scenes share one WebGL renderer in `assets/empty-hat.js`. The game draws a 4:3 image in the centre of the battlefield with a credit for both players. Reduced motion holds the pose before the flash. Without WebGL2, the game places the actual player sprites over a neutral still.
+
+```powershell
+node studies/knoll/render.cjs --reel --still
+node studies/drowning/bundle.cjs
+node --test multiplayer/cast.test.cjs
+node multiplayer/motorcade-browser.cjs
+```
+
+The first command updates `assets/motorcade.jpg`. If the camera or framing changes, check the sprite positions in `motorcadeStill` in `output/night-shift/cinema.js`. The browser check uses a staged firing line with a low-health target, real mouse and keyboard input, and captures in `output/motorcade-*.jpg`.
 
 ## Render and review
 
@@ -34,7 +49,3 @@ node studies/knoll/effects.cjs
 ```
 
 The outputs are `output/knoll/poses.jpg` and `output/knoll/second-shooter.mp4`. The renderer samples the 3D scene at 30 fps. It uses the local Pop font, the shared character rig, procedural scenery and original effects. The preview includes no music.
-
-## Integration still open
-
-This study is outside the site build. Its two character slots take seat, swatch and wardrobe data. Production needs a reduced-motion pose and the real elimination credit. A direct sniper hit and a shotgun knockout both currently use the cause `shot`. Capture the weapon and attacker at the lethal hit before routing either to a specific sketch.

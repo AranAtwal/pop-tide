@@ -13,14 +13,15 @@ const step=(t,a,b)=>{
 const fire=60/18,hit=62/18
 function actor(parent,player){
   const root=group(parent),hero=mochi(root),hat=cap(root)
-  dress(hero,hat,player)
+  // Apply the starting look only. A bare head stays bare on dry land.
+  dress(hero,hat,player)?.(0)
   tint(hero,player.swatch)
   hat.position.y=.77
   hero.mouth.visible=false
   return {...hero,root,hat}
 }
 
-function ground(scene){
+function ground(scene,live){
   const rand=random(723)
   function surface(y,z,depth,color,roughness){
     const tile=document.createElement('canvas')
@@ -55,7 +56,7 @@ function ground(scene){
     box(scene,0xe9dfc6,i*3.4,.004,-2.38,1.73,.008,.108)
     for(const s of [-1,1])box(scene,0xd6cbb4,i*3.4,.068,s*(s<0?4:4.55),3.38,.136,.23)
   }
-  const leaves=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
+  const leaves=new T.InstancedMesh(new T.IcosahedronGeometry(1,live?0:1),
     new T.MeshLambertMaterial({flatShading:true}),19*9*54)
   scene.add(leaves)
   let leaf=0
@@ -121,6 +122,7 @@ function bystanders(scene){
   })
 }
 function stakeout(scene,player){
+  if(!player)return ()=>{}
   const shooter=actor(scene,player)
   const {gun,burst}=rifle(shooter.root)
   shooter.root.scale.setScalar(.64)
@@ -148,8 +150,8 @@ function stakeout(scene,player){
 function procession(scene,victim){
   const {root:car,wheels}=convertible(scene,true)
   car.scale.x=1.14
-  const rider=actor(car,victim)
-  rider.root.scale.set(.568,.65,.65)
+  const rider=victim && actor(car,victim)
+  rider?.root.scale.set(.568,.65,.65)
   const driver=actor(car,{seat:2,swatch:2,look:{hat:1,face:0,suit:0}})
   driver.root.scale.set(.39,.44,.44)
   driver.root.position.set(-.56,1.83,-.18)
@@ -162,6 +164,7 @@ function procession(scene,victim){
     for(const wheel of wheels)wheel.rotation.z=-x/.57
     const startle=step(t,hit,hit+.1),drop=step(t,hit+.08,hit+.44)
     driver.root.rotation.y=-1.06+2.26*(step(t,hit+.32,hit+.71)-step(t,hit+.94,hit+1.25))
+    if(!rider)return
     rider.root.position.set(.69+.39*startle-.14*drop,2.02+.011*sin(21*t)+.09*startle-.73*drop,.25-.21*drop)
     rider.root.rotation.set(-.12-.29*drop,-.02+.29*sin(t*1.5),.041*sin(t*6)-.83*startle-.71*drop)
     rider.smile.visible=t<hit
@@ -175,10 +178,9 @@ function procession(scene,victim){
 
 const guest={seat:1,swatch:1,look:null}
 const agent={seat:0,swatch:0,look:{hat:8,face:3,suit:1}}
-export function stage(canvas,killer=agent,victim=guest){
-  const view=document.createElement('canvas')
-  view.width=canvas.width;view.height=canvas.height
-  const renderer=new T.WebGLRenderer({canvas:view,antialias:true})
+export function stage(canvas,killer=agent,victim=guest,live){
+  const renderer=live?.renderer ?? new T.WebGLRenderer({antialias:true})
+  renderer.setSize(canvas.width,canvas.height,false)
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(21,4/3,.1,90)
@@ -188,13 +190,14 @@ export function stage(canvas,killer=agent,victim=guest){
   sun.position.set(-10,17,7)
   sun.castShadow=true
   Object.assign(sun.shadow.camera,{left:-23,right:23,top:23,bottom:-23,near:.1,far:65})
-  sun.shadow.mapSize.set(2048,2048)
+  sun.shadow.mapSize.setScalar(live?1024:2048)
   sun.shadow.normalBias=.025
   scene.add(sun)
-  ground(scene)
+  ground(scene,live)
   const crowd=bystanders(scene),aimRifle=stakeout(scene,killer),drive=procession(scene,victim)
   scene.traverse(obj=>{if(obj.isMesh&&!obj.receiveShadow&&!obj.material.transparent)obj.castShadow=true})
-  const develop=film(canvas,view)
+  live?.prepare(scene)
+  const develop=film(canvas,renderer.domElement)
   camera.position.set(0,7.62,22)
   return function draw(t){
     const rush=max(t-4.46,0)**2

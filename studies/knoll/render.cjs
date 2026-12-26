@@ -6,6 +6,7 @@ const reel=process.argv.includes('--reel')
 const out=reel?'output/knoll/reel':'output/knoll'
 const fps=reel?18:30
 const sheet=process.argv.includes('--sheet')
+const still=reel && process.argv.includes('--still')
 const ffmpeg='output/drowning/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe'
 async function render(){
   fs.mkdirSync(out,{recursive:true})
@@ -21,11 +22,20 @@ async function render(){
     const font=fs.readFileSync('assets/lilita-one-latin-400-normal.woff2').toString('base64')
     await page.setContent(`<style>@font-face{font-family:Pop;src:url('data:font/woff2;base64,${font}')}</style><canvas width="${w}" height="${w*(reel?3/4:9/16)}"></canvas>`)
     await page.addScriptTag({content:script})
-    await page.evaluate(async()=>{
+    await page.evaluate(async still=>{
       await document.fonts.load('165px Pop')
       window.canvas=document.querySelector('canvas')
-      window.draw=Knoll.stage(canvas)
-    })
+      window.draw=still?Knoll.stage(canvas,null,null):Knoll.stage(canvas)
+    },still)
+    if(still){
+      // Leave both player slots empty for the in-game portrait sprites.
+      const image=await page.evaluate(()=>{
+        draw(57/18)
+        return canvas.toDataURL('image/jpeg',.9).split(',')[1]
+      })
+      fs.writeFileSync('assets/motorcade.jpg',Buffer.from(image,'base64'))
+      return
+    }
     if(sheet){
       const times=reel?[0,.72,1.55,2,2.39,2.72,3,3.333,3.444,3.56,3.78,4.22,4.72,5.33,5.94]:[0,.61,1.29,1.886,2.263,2.438,2.666,2.811,3.112,3.31,3.62,4.07,4.61,4.959,5.51]
       const jpg=await page.evaluate(list=>{
