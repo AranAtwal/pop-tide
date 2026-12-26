@@ -753,7 +753,7 @@
   night.ghostAt=function(g,x,y,seat,p,dir,t,reduced){
     const colors=paletteFor(seat,p.team),previous=c
     const bob=reduced?0:sin(t*4),wave=reduced?0:sin(t*6+.4)
-    c=g;c.save();c.translate(x,y+1.5*bob);c.scale(dir,1)
+    c=g;c.save();c.translate(x,y);c.scale(dir*.5,.5);c.translate(0,1.5*bob)
     c.lineCap=c.lineJoin='round'
     c.save();c.translate(0,7);c.rotate(-.1*wave)
     shape('M-10 -5Q-7 7 -19 4Q-14 12 -7 10C-3 8 -5 12 1 12Q2 7 7 10Q12 7 10 -4Z','#8cf9edce',K,1.8)
