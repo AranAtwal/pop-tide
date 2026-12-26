@@ -1,29 +1,8 @@
 // WebGL is optional. Keep one renderer and one actor, even across rematches.
 import {WebGLRenderer} from 'three'
 import {stage} from './scene.mjs'
-import {dress} from './looks.mjs'
+import {dress,tint} from './looks.mjs'
 
-const colours=[
-  [0xff513d,0xe82039],[0xffbb05,0xff7a02],[0x24e691,0x06b57a],
-  [0xff6dba,0xf43582],[0xbb8bff,0x7c41da],[0x45d7ff,0x258bd9]
-]
-function tint(hero,swatch){
-  if(swatch===1)return
-  const [body,arm]=colours[swatch]
-  const replacement=new Map([[0xffbb05,body],[0xff7a02,arm],[0xff9304,arm],[0xff8b00,arm],[0xffa100,body]])
-  // The rubber ducks share their original paint with the hero.
-  const paints=new Map()
-  hero.body.traverse(part=>{
-    const key=part.material?.color?.getHex()
-    if(!replacement.has(key))return
-    if(!paints.has(key)){
-      const paint=part.material.clone()
-      paint.color.setHex(replacement.get(key))
-      paints.set(key,paint)
-    }
-    part.material=paints.get(key)
-  })
-}
 function dispose(scene) {
   const resources=new Set()
   scene.traverse(part=>{
