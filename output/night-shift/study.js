@@ -1135,16 +1135,17 @@
       if (skip.disabled!==voted) skip.disabled=voted
       if (!reduced) skip.style.setProperty('--left',100*(1-scene.elapsed/scene.duration)+'%')
     }
-    // Motorcade is silent. Only its winner reveal gets the four-second sting.
-    // The drowning gag has its own effects. Bowling hits at 40%.
-    const inWater=scene.drowning && scene.elapsed<Tide.sceneSeconds.water
-    const audio=inWater?splash:sting
-    const cueStart=scene.motorcade ? Tide.sceneSeconds.sniper :
-      scene.drowning ? (inWater?0:Tide.sceneSeconds.water) : scene.duration*.4-1.6
+    // Personalised clips own the first six seconds. Motorcade stays silent.
+    // Only the winner gets a sting. Bowling still hits at 40%.
+    const length=night.cinema.featureSeconds(scene)
+    const inClip=scene.elapsed<length
+    const audio=!inClip?sting:scene.drowning?splash:
+      scene.shotgunShell?$('shell-'+scene.shotgunShell):null
+    const cueStart=inClip ? 0 : length || scene.duration*.4-1.6
     const cueTime=scene.elapsed-cueStart
     if (playing && playing!==audio) stopCue()
-    if (cueTime>=0 && cueTime<(inWater?Tide.sceneSeconds.water:4)) {
-      audio.volume=muted?0:(inWater ? .67 : .38)*lastVolume/100
+    if (audio && cueTime>=0 && cueTime<(inClip?length:4)) {
+      audio.volume=muted?0:(inClip ? .67 : .38)*lastVolume/100
       if (!playing) {
         playing=audio
         audio.currentTime=cueTime

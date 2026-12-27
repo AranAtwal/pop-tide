@@ -124,7 +124,7 @@ const Tide = (() => {
       rules.nearby === i || rules.gold.includes(i) || (rules.every && rules.bundle.includes(i)))
   }
   const ghostSeconds = 8
-  const sceneSeconds = {single:5,water:6,sniper:6,multi:7,final:10}
+  const sceneSeconds = {single:5,water:6,sniper:6,shotgun:6,multi:7,final:10}
   function auroraGround(seed) {
     const {width,height}=dimensions(AURORA)
     const mask=new Uint8Array(width*height), heights=[]
@@ -755,8 +755,11 @@ const Tide = (() => {
       const p = active()
       if (s.item === SHOTGUN) {
         if (!s.secondShell && p.ammo[SHOTGUN] > 0) p.ammo[SHOTGUN]--
+        // The follow-up flag can change on impact or pass before the scene starts.
+        const shot = launch(p, SHOTGUN, 1)
+        shot.shotgunShell = s.secondShell ? 2 : 1
+        s.shots.push(shot)
         s.secondShell = !s.secondShell
-        s.shots.push(launch(p, SHOTGUN, 1))
         s.delay = 0.42
         beginFlight(p, 0)
         return
@@ -863,10 +866,11 @@ const Tide = (() => {
       if (target.hp) pushBody(target,b.vx / weapons[SNIPER].speed * 42 * b.power,-76 * b.power)
     }
     // Preserve victims beyond the sound event buffer for replay and reconnect.
-    function eliminated(p,cause,{y=p.y,weapon}={}) {
+    function eliminated(p,cause,{y=p.y,weapon,shotgunShell}={}) {
       s.lost.push(p.name)
       s.deaths.push({seat:players.indexOf(p),name:p.name,team:p.team,look:p.look,
         ...(weapon!=null ? {weapon,attacker:s.turn} : {}),
+        ...(shotgunShell ? {shotgunShell} : {}),
         cause,x:p.x,y,dir:['shot','slash','smash'].includes(cause)?active().dir:p.dir,
         tick:s.ticks,tide:s.tide,cut:s.changes.length})
     }
@@ -899,7 +903,7 @@ const Tide = (() => {
         }
         p.hp -= hit
         if (p === active()) s.secondShell = false
-        if (!p.hp) eliminated(p,item===SHOTGUN?'shot':'blast',{weapon:item})
+        if (!p.hp) eliminated(p,item===SHOTGUN?'shot':'blast',{weapon:item,shotgunShell:b.shotgunShell})
         // Push away from the blast centre. An exact overlap keeps the old vertical launch.
         const nx = d ? (p.x - x) / d : 0
         const ny = d ? (bodyY(p) - y) / d : -1
@@ -1375,11 +1379,14 @@ const Tide = (() => {
       if (rules.cutscenes && s.deaths.length>shown) {
         const final = !hasOpposition(players)
         const victims = s.deaths.slice(shown)
-        const drowning = victims.length===1 && victims[0].cause==='water'
-        const motorcade = victims.length===1 && victims[0].cause==='shot' && victims[0].weapon===SNIPER
+        const solo = victims.length===1 ? victims[0] : null
+        const drowning = solo?.cause==='water'
+        const motorcade = solo?.cause==='shot' && solo.weapon===SNIPER
+        const shotgunShell = solo?.shotgunShell && solo.attacker!==solo.seat ? solo.shotgunShell : 0
         const duration = final ? sceneSeconds.final : victims.length>1 ? sceneSeconds.multi :
-          drowning ? sceneSeconds.water : motorcade ? sceneSeconds.sniper : sceneSeconds.single
-        s.scene = {victims,final,drowning,motorcade,elapsed:0,duration}
+          drowning ? sceneSeconds.water : motorcade ? sceneSeconds.sniper :
+          shotgunShell ? sceneSeconds.shotgun : sceneSeconds.single
+        s.scene = {victims,final,drowning,motorcade,shotgunShell,elapsed:0,duration}
         shown = s.deaths.length
         s.phase = 'cinema'
         return

@@ -421,12 +421,51 @@ night.cinema = (() => {
     g.fillRect(0,0,1600,900)
     if(pose)g.drawImage(pose,200,0,1200,900)
     else motorcadeStill(g,shooter,rider)
+    credit(g,shooter,rider,'SNIPED',200)
+  }
+  function rooftopStill(g,shooter,rider,shell){
+    g.fillStyle='#122236'
+    g.fillRect(0,0,1600,900)
+    g.drawImage(skyline??=sunset(),0,0,1600,590)
+    g.fillStyle='#00827780'
+    g.fillRect(0,0,1600,590)
+    for(const x of [313,1162]){
+      g.fillStyle='#081126'
+      g.beginPath()
+      g.ellipse(x,677,185,31,0,0,tau)
+      g.fill()
+    }
+    night.modelAt(g,313,559,11,shooter.seat,shooter.team,shooter.look,0,
+      {item:Tide.SHOTGUN,angle:shell===1?24:1})
+    g.save()
+    g.translate(1183,541)
+    g.rotate(1.03)
+    g.scale(-1,1)
+    night.modelAt(g,0,0,10,rider.seat,rider.team,rider.look,0)
+    g.restore()
+    for(let i=0;i<7;i++){
+      const x=760+i*55,y=shell===1?(i===3?511:298+sin(i*4)*65):556+sin(i*4)*58
+      g.fillStyle=gold
+      g.fillRect(x-76,y-2,76,5)
+      g.beginPath()
+      g.arc(x,y,13,0,tau)
+      g.fill()
+    }
+  }
+  function shotgun(g,shooter,rider,seconds,reduced,shell){
+    const t=reduced?(shell===1?2.8:4.7):seconds
+    const pose=window.EmptyHat?.pose(rider,t,shooter,shell)
+    if(pose)g.drawImage(pose,0,0,1600,900)
+    else rooftopStill(g,shooter,rider,shell)
+    credit(g,shooter,rider,'BLASTED',0)
+  }
+  function credit(g,shooter,rider,label,inset){
     g.fillStyle=gradient(g,741,159,[[0,'#0c090900'],[.62,'#0c0909da'],[1,'#0c0909']])
-    g.fillRect(200,741,1200,159)
+    g.fillRect(inset,741,1600-2*inset,159)
     g.textAlign='center'
     g.font='34px Pop, sans-serif'
     g.fillStyle=gold
-    g.fillText('SNIPED',800,858)
+    g.fillText(label,800,858)
     g.font='46px Pop, sans-serif'
     for(const p of [shooter,rider]){
       const kit=night.teams.kits[p.team]
@@ -479,6 +518,12 @@ night.cinema = (() => {
     caption(g,name+' wins!',.75*(1-pow(1-t,3)+.18*sin(PI*t)),true)
     g.restore()
   }
+  function featureSeconds(scene){
+    if(scene.shotgunShell)return Tide.sceneSeconds.shotgun
+    if(scene.motorcade)return Tide.sceneSeconds.sniper
+    if(scene.drowning)return Tide.sceneSeconds.water
+    return 0
+  }
   function draw(g,scene,reduced,players){
     const {victims,final}=scene
     const t=reduced ? .64 : unit(scene.elapsed/scene.duration)
@@ -487,13 +532,15 @@ night.cinema = (() => {
     g.clearRect(0,0,1600,900)
     g.imageSmoothingEnabled=true
     g.lineJoin='round'
-    if(scene.drowning || scene.motorcade){
+    const length=featureSeconds(scene)
+    if(length){
       const victim=victims[0]
-      const length=scene.motorcade?Tide.sceneSeconds.sniper:Tide.sceneSeconds.water
-      if(scene.motorcade){
+      if(scene.drowning)drowning(g,victim,scene.elapsed,reduced)
+      else{
         const shooter=cast(players[victim.attacker],victim.attacker)
-        motorcade(g,shooter,cast(victim,victim.seat),scene.elapsed,reduced)
-      }else drowning(g,victim,scene.elapsed,reduced)
+        const play=scene.shotgunShell?shotgun:motorcade
+        play(g,shooter,cast(victim,victim.seat),scene.elapsed,reduced,scene.shotgunShell)
+      }
       if(final && scene.elapsed>=length){
         const winner=players.find(p=>p.hp)
         if(winner)result(g,winner,scene.elapsed-length,reduced)
@@ -510,5 +557,5 @@ night.cinema = (() => {
     roster(g,victims)
     g.restore()
   }
-  return {draw}
+  return {draw,featureSeconds}
 })()

@@ -111,6 +111,7 @@ test('Motorcade names the shooter and victim at impact and hands off after six s
   until(g,s=>s.scene)
   assert.deepEqual(s.scene.victims,[v])
   assert.deepEqual([s.scene.motorcade,s.scene.drowning,s.scene.final,s.scene.duration],[true,false,false,6])
+  assert.equal(s.scene.shotgunShell,0)
   assert.equal(Tide.sceneSeconds.sniper,6)
   for(let i=0;i<6*120-1;i++)g.tick()
   assert.ok(s.scene)
@@ -130,14 +131,112 @@ test('A sniper finale includes the winner in a single skippable ten-second scene
   assert.deepEqual([s.scene,s.over,s.ghost],[null,'Pip wins!',null])
 })
 
-test('A shotgun kill shares the shot cause but plays the regular single elimination',()=>{
+function fireShell(g,angle=0) {
+  g.command('aim',1,angle)
+  g.command('fire')
+  assert.equal(g.s.shots[0].item,Tide.SHOTGUN)
+}
+
+test('A first-shell kill waits for the follow-up and survives either a miss or a pass',()=>{
+  assert.equal(Tide.sceneSeconds.shotgun,6)
+  for(const pass of [false,true]) {
+    const g=firingLine(3),{s}=g
+    fireAtNext(g,10,Tide.SHOTGUN)
+    until(g,s=>s.phase==='aim' && s.secondShell)
+    assert.deepEqual([s.scene,s.clock,s.deaths[0].shotgunShell],[null,6,1])
+    if(pass) g.command('pass')
+    else fireShell(g,90)
+    until(g,s=>s.scene)
+    const v=s.scene.victims[0]
+    assert.deepEqual([v.cause,v.weapon,v.attacker,v.seat],['shot',Tide.SHOTGUN,0,1])
+    assert.deepEqual([s.scene.shotgunShell,s.scene.motorcade,s.scene.drowning,s.scene.duration],[1,false,false,6])
+    for(let i=0;i<6*120-1;i++)g.tick()
+    assert.ok(s.scene)
+    g.tick()
+    assert.deepEqual([s.scene,s.turn,s.clock],[null,2,35])
+  }
+})
+
+test('A miss then a lethal second shell selects the second clip and a single skippable finale',()=>{
+  const g=firingLine(2),{s}=g
+  s.players[1].hp=10
+  g.command('select',Tide.SHOTGUN)
+  fireShell(g,90)
+  until(g,s=>s.phase==='aim' && s.secondShell)
+  assert.deepEqual([s.deaths.length,s.players[1].hp],[0,10])
+  fireShell(g)
+  until(g,s=>s.scene)
+  assert.equal(s.scene.victims[0].shotgunShell,2)
+  assert.deepEqual([s.scene.shotgunShell,s.scene.final,s.scene.duration],[2,true,10])
+  for(let i=0;i<6*120;i++)g.tick()
+  assert.ok(!s.over && s.scene)
+  g.skipScene()
+  g.tick()
+  assert.deepEqual([s.scene,s.over],[null,'Pip wins!'])
+})
+
+test('A lethal opening shell ends a duel without asking for another shot, even with scenes off',()=>{
+  for(const cutscenes of [true,false]) {
+    const g=firingLine(2,{rules:{...Tide.defaultRules,cutscenes}}),{s}=g
+    fireAtNext(g,10,Tide.SHOTGUN)
+    until(g,s=>s.scene || s.over || s.phase==='aim')
+    if(cutscenes) assert.deepEqual([s.scene.shotgunShell,s.scene.final,s.scene.duration],[1,true,10])
+    else assert.deepEqual([s.scene,s.over],[null,'Pip wins!'])
+  }
+})
+
+test('Two hits on the same opponent credit the lethal second shell',()=>{
   const g=firingLine(3),{s}=g
+  fireAtNext(g,30,Tide.SHOTGUN)
+  until(g,s=>s.phase==='aim' && s.secondShell)
+  assert.ok(s.players[1].hp>0 && s.players[1].hp<30)
+  fireShell(g)
+  until(g,s=>s.scene)
+  assert.deepEqual([s.scene.shotgunShell,s.scene.final,s.scene.duration],[2,false,6])
+})
+
+test('First- and second-shell victims share the regular group scene',()=>{
+  const g=firingLine(4),{s}=g
+  s.players[2].hp=10
   fireAtNext(g,10,Tide.SHOTGUN)
   until(g,s=>s.phase==='aim' && s.secondShell)
-  g.command('pass')
+  fireShell(g)
+  until(g,s=>s.scene)
+  assert.deepEqual(s.scene.victims.map(v=>[v.seat,v.shotgunShell]),[[1,1],[2,2]])
+  assert.deepEqual([s.scene.shotgunShell,s.scene.duration],[0,7])
+})
+
+test('Close friendly fire retains the first shell even when splash cancels the follow-up',()=>{
+  const g=firingLine(3,{teamCount:2,teams:[0,0,1]}),{s}=g
+  s.players[1].x=460
+  fireAtNext(g,10,Tide.SHOTGUN)
+  until(g,s=>s.scene)
+  assert.ok(s.players[0].hp<100)
+  assert.deepEqual([s.scene.shotgunShell,s.scene.duration],[1,6])
+})
+
+test('A self-inflicted shotgun death cannot cast two players',()=>{
+  const g=firingLine(3),{s}=g
+  s.players[0].hp=10
+  g.command('select',Tide.SHOTGUN)
+  fireShell(g,-90)
   until(g,s=>s.scene)
   const v=s.scene.victims[0]
-  assert.deepEqual([v.cause,v.weapon,v.attacker,s.scene.motorcade,s.scene.duration],['shot',Tide.SHOTGUN,0,false,5])
+  assert.deepEqual([v.seat,v.attacker,v.shotgunShell,s.scene.shotgunShell,s.scene.duration],[0,0,1,0,5])
+})
+
+test('Shotgun knockback preserves the actual fall or drowning cause',()=>{
+  for(const water of [false,true]) {
+    const g=firingLine(3),{s}=g
+    for(let y=400;y<(water?g.height:640);y++)g.mask.fill(0,y*g.width+701,y*g.width+900)
+    fireAtNext(g,26,Tide.SHOTGUN)
+    until(g,s=>s.phase==='aim' && s.secondShell)
+    g.command('pass')
+    until(g,s=>s.scene)
+    const v=s.scene.victims[0]
+    assert.deepEqual([v.cause,v.shotgunShell,s.scene.shotgunShell],[water?'water':'fall',undefined,0])
+    assert.deepEqual([s.scene.drowning,s.scene.duration],[water,water?6:5])
+  }
 })
 
 test('Rifle recoil over a ledge keeps drowning and group scenes even when the target dies',()=>{

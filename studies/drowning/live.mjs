@@ -1,6 +1,7 @@
 // Share a single optional WebGL context across scenes and rematches.
 import {WebGLRenderer} from 'three'
 import {stage} from './scene.mjs'
+import {stage as rooftop} from '../shotgun/action.mjs'
 import {stage as motorcade} from '../knoll/reel.mjs'
 import {dress,tint} from './looks.mjs'
 
@@ -20,8 +21,8 @@ function dispose(scene) {
 let canvas,renderer,previous,render,world,output,lastFrame
 const failed=new Set()
 const appearance=p=>[p.seat,p.team,p.swatch,p.look]
-export function pose(actor,seconds,shooter){
-  const scene=shooter?'motorcade':'drowning'
+export function pose(actor,seconds,shooter,shell=0){
+  const scene=shell?'shotgun':shooter?'motorcade':'drowning'
   if(failed.has(scene))return null
   try {
     if(!renderer){
@@ -35,11 +36,11 @@ export function pose(actor,seconds,shooter){
     }
     if(renderer.getContext().isContextLost())return null
     // Room snapshots replace objects every broadcast. Only the look matters.
-    const key=JSON.stringify([appearance(actor),shooter && appearance(shooter)])
+    const key=JSON.stringify([shell,appearance(actor),shooter && appearance(shooter)])
     if(previous!==key){
       if(world)dispose(world)
       world=previous=null
-      if(shooter){
+      if(scene==='motorcade'){
         output=document.createElement('canvas')
         output.width=640
         output.height=480
@@ -48,7 +49,7 @@ export function pose(actor,seconds,shooter){
         renderer.shadowMap.enabled=false
         renderer.setSize(960,540,false)
         output=canvas
-        render=stage(canvas,true,{
+        render=shell?rooftop(renderer,shooter,actor,s=>{world=s}):stage(canvas,true,{
           renderer,
           dress:(hero,hat)=>dress(hero,hat,actor),
           prepare(scene,hero){world=scene; tint(hero,actor.swatch)}
@@ -59,16 +60,16 @@ export function pose(actor,seconds,shooter){
     }
     // Let the water and empty hat keep bobbing under the four-second result.
     // The motorcade ends on a freeze frame under the result.
-    const fps=shooter?18:30
+    const fps=scene==='motorcade'?18:30
     let frame=Math.floor(seconds*fps)
-    if(shooter){
+    if(scene==='motorcade'){
       frame=Math.min(107,frame)
       // Recover a missed one-frame flash between adjacent room snapshots.
       // A larger seek (including reconnect) should show the current pose.
       if(frame===61 && lastFrame>=58 && lastFrame<60)frame=60
     }
     if(lastFrame!==frame){
-      render(frame/fps,'flex')
+      render(frame/fps,shell||'flex')
       lastFrame=frame
     }
     return output

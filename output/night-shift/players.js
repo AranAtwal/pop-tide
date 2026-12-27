@@ -950,12 +950,12 @@
   }
   c=ctx
   // Anchor on the face, using art units and seconds like the battlefield.
-  night.modelAt=(g,x,y,scale,i,team,look,t=0)=>{
+  night.modelAt=(g,x,y,scale,i,team,look,t=0,aim)=>{
     const previous=c
     c=g;c.save();c.lineCap=c.lineJoin='round'
     c.translate(x,y);c.scale(scale,scale)
-    night.actor({x:0,y:20,dir:1,ground:true,team,look,distance:0},i,t+.25,
-      {look:[.4,-.08],charge:0,recoil:0})
+    night.actor({x:0,y:20,dir:1,ground:true,team,look,distance:0,angle:aim?.angle},i,t+.25,
+      {look:[.4,-.08],charge:0,recoil:0,active:!!aim,phase:'aim',item:aim?.item})
     c.restore();c=previous
   }
   night.actor=function(p,i,t,state){
