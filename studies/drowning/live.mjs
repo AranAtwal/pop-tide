@@ -21,8 +21,8 @@ function dispose(scene) {
 let canvas,renderer,previous,render,world,output,lastFrame
 const failed=new Set()
 const appearance=p=>[p.seat,p.team,p.swatch,p.look]
-export function pose(actor,seconds,shooter,shell=0){
-  const scene=shell?'shotgun':shooter?'motorcade':'drowning'
+export function pose(actor,seconds,shooter,shotgun=false){
+  const scene=shotgun?'shotgun':shooter?'motorcade':'drowning'
   if(failed.has(scene))return null
   try {
     if(!renderer){
@@ -36,7 +36,7 @@ export function pose(actor,seconds,shooter,shell=0){
     }
     if(renderer.getContext().isContextLost())return null
     // Room snapshots replace objects every broadcast. Only the look matters.
-    const key=JSON.stringify([shell,appearance(actor),shooter && appearance(shooter)])
+    const key=JSON.stringify([scene,appearance(actor),shooter && appearance(shooter)])
     if(previous!==key){
       if(world)dispose(world)
       world=previous=null
@@ -49,7 +49,7 @@ export function pose(actor,seconds,shooter,shell=0){
         renderer.shadowMap.enabled=false
         renderer.setSize(960,540,false)
         output=canvas
-        render=shell?rooftop(renderer,shooter,actor,s=>{world=s}):stage(canvas,true,{
+        render=shotgun?rooftop(renderer,shooter,actor,s=>{world=s}):stage(canvas,true,{
           renderer,
           dress:(hero,hat)=>dress(hero,hat,actor),
           prepare(scene,hero){world=scene; tint(hero,actor.swatch)}
@@ -69,7 +69,7 @@ export function pose(actor,seconds,shooter,shell=0){
       if(frame===61 && lastFrame>=58 && lastFrame<60)frame=60
     }
     if(lastFrame!==frame){
-      render(frame/fps,shell||'flex')
+      render(frame/fps,'flex')
       lastFrame=frame
     }
     return output

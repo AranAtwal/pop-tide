@@ -157,7 +157,7 @@ test('A first-shell kill waits for the follow-up and survives either a miss or a
   }
 })
 
-test('A miss then a lethal second shell selects the second clip and a single skippable finale',()=>{
+test('A miss then a lethal second shell plays the same rooftop scene with a single skippable finale',()=>{
   const g=firingLine(2),{s}=g
   s.players[1].hp=10
   g.command('select',Tide.SHOTGUN)

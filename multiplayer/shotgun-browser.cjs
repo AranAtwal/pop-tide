@@ -23,33 +23,34 @@ async function shot(p,shell,mode){
   assert.deepEqual(await p.evaluate(()=>[s.scene,s.deaths.length]),[null,duel?0:1])
   if(duel)await click(700,380)
   else await p.keyboard.press('p')
-  await p.waitForFunction(n=>s.scene?.shotgunShell===n && !$('shell-'+n).paused,shell)
-  const state=await p.evaluate(n=>[s.scene.duration,s.scene.victims[0].attacker,
-    s.scene.victims[0].seat,$('strike').paused,$('shell-'+(3-n)).paused,$('skip-scene').hidden],shell)
+  await p.waitForFunction(n=>s.scene?.shotgunShell===n && !$('shotgun-sound').paused,shell)
+  const state=await p.evaluate(()=>[s.scene.duration,s.scene.victims[0].attacker,
+    s.scene.victims[0].seat,$('strike').paused,$('drowning-sound').paused,$('skip-scene').hidden])
   assert.deepEqual(state,[duel?10:6,0,1,true,true,false])
   if(!duel && mode==='live'){
     await p.click('#menu')
-    await p.waitForFunction(()=>$('shell-1').paused)
+    await p.waitForFunction(()=>$('shotgun-sound').paused)
     await p.click('#close')
-    await p.waitForFunction(()=>!$('shell-1').paused)
+    await p.waitForFunction(()=>!$('shotgun-sound').paused)
   }
-  await p.waitForFunction(t=>s.scene.elapsed>=t,mode==='live'?(duel?4.51:2.63):.6)
+  await p.waitForFunction(t=>s.scene.elapsed>=t,mode==='live'?(duel?3.33:2.25):.6)
   await p.screenshot({path:'output/shotgun/'+mode+'-'+shell+'.jpg',quality:95})
   const [times,view]=await p.evaluate(n=>[
     new Set(poses.filter(a=>a[0]===n).map(a=>a[1])).size,poses.at(-1)],shell)
   assert.equal(view[0],shell)
+  assert.equal(view.pop(),true)
   assert.equal(view[2],mode==='fallback'?0:960)
   assert.deepEqual(view.slice(3),duel?[0,5,8,7]:[2,3,8,7])
   if(mode==='still')assert.equal(times,1)
   if(mode==='live')assert(times>10)
   if(mode==='live' && duel){
-    await p.waitForFunction(()=>s.scene.elapsed>6 && $('shell-2').paused && !$('strike').paused)
+    await p.waitForFunction(()=>s.scene.elapsed>6 && $('shotgun-sound').paused && !$('strike').paused)
     await p.waitForFunction(()=>!s.scene && panel.open && s.over)
     assert.equal(await p.evaluate(()=>s.over),'Team A wins!')
   }else{
     if(duel)await p.click('#skip-scene')
     else await p.keyboard.press('Space')
-    await p.waitForFunction(()=>!s.scene && $('shell-1').paused && $('shell-2').paused)
+    await p.waitForFunction(()=>!s.scene && $('shotgun-sound').paused && $('strike').paused)
     if(!duel)assert(await p.evaluate(()=>s.turn===2 && s.stamina===Tide.maxStamina && s.clock>33))
   }
 }
@@ -62,26 +63,29 @@ async function checkGrade(p){
     sample.width=96
     sample.height=54
     const g=sample.getContext('2d',{willReadFrequently:true})
-    function frame(t,shell){
-      const img=EmptyHat.pose(victim,t,shell?shooter:undefined,shell)
+    function frame(t,shotgun=false){
+      const img=EmptyHat.pose(victim,t,shotgun?shooter:undefined,shotgun)
       g.drawImage(img,0,0,96,54)
       const pixels=g.getImageData(0,0,96,54).data
       const sums=[0,0,0]
       for(let i=0;i<pixels.length;i+=4)for(let k=0;k<3;k++)sums[k]+=pixels[i+k]
-      return {image:sample.toDataURL(),green:sums[1]>1.12*Math.max(sums[0],sums[2])}
+      return {pixels,image:sample.toDataURL(),green:sums[1]>1.12*Math.max(sums[0],sums[2])}
     }
     const water=frame(1.9)
-    const clips=[1,2].map(n=>{
-      const t=n===1?3.06:4.16
-      const before=frame(t-.25,n)
-      const hit=frame(t,n)
-      frame(5.9,n)
-      const seek=frame(t,n)
-      return hit.green && before.image!==hit.image && hit.image===seek.image
+    const moments=[1.58,2.17,2.76,3.06,4.16].map(t=>{
+      const before=frame(t-.25,true)
+      const hit=frame(t,true)
+      frame(5.9,true)
+      const seek=frame(t,true)
+      // Overlapping translucent wakes can round a few colour channels
+      // differently during the orbit. Retain exact impact and launch checks.
+      const same=t<3?hit.pixels.reduce((sum,v,i)=>sum+Math.abs(v-seek.pixels[i]),0)<=48:
+        hit.image===seek.image
+      return hit.green && before.image!==hit.image && same
     })
-    return [...clips,water.image===frame(1.9).image]
+    return [...moments,water.image===frame(1.9).image]
   })
-  assert.deepEqual(result,[true,true,true])
+  assert.deepEqual(result,[true,true,true,true,true,true])
 }
 async function check(browser,mode){
   const p=await browser.newPage({viewport:{width:960,height:540},reducedMotion:mode==='still'?'reduce':'no-preference'})
@@ -104,7 +108,7 @@ async function check(browser,mode){
     window.poses=[]
     window.EmptyHat={pose(v,t,a,n){
       const out=original(v,t,a,n)
-      poses.push([n,t,out?.width??0,a.swatch,v.swatch,a.look.hat,v.look.hat])
+      poses.push([s.scene.shotgunShell,t,out?.width??0,a.swatch,v.swatch,a.look.hat,v.look.hat,n])
       return out
     }}
   })

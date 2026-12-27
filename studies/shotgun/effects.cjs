@@ -1,10 +1,10 @@
-// Original foley, timed to the two versions of Split Second.
+// Original foley, timed to Split Second.
 const {execFileSync}=require('node:child_process')
 const ffmpeg='output/drowning/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe'
 const {sin,PI,exp,sqrt,min,tanh}=Math
 const rate=24000
 const beats=require('./beats.cjs')
-function effects(shell){
+function effects(){
   let seed=920
   const random=()=>((seed=seed*16807%2147483647)/2147483647)*2-1
   const mix=new Float32Array(6*rate*2)
@@ -52,26 +52,14 @@ function effects(shell){
   blast(beats.fire)
   slide(1.173,1.83,0,.121,106,26,1.68)
   for(let j=0;j<8;j++){
-    const start=1.33+j*(shell===2?.074:.166)
+    const start=1.33+j*.166
     const pan=-.81+j*.23
     hiss(start,.75,pan,.302,.13,.286)
     source(start,.72,pan,.029,(t,u)=>sin(6.28*t*(615+j*53-234*u))*sin(PI*u)**3)
   }
-  if(shell===2){
-    // The second load cuts the celebration short.
-    slide(2.209,.149,.29,.12,214,674)
-    for(const at of [2.38,2.501]){
-      slide(at,.114,.37,.102,679,384,1.5)
-      slide(at,.114,.37,.044,1358,768,1.5)
-    }
-    pump(2.74)
-    slide(3.012,.189,.32,.078,509,181)
-    blast(beats.repeat)
-    hiss(beats.repeat+.12,.77,.07,.285,.125,.196)
-  }
   // A separate sharp contact, low thud and drawn-out air tail for each
   // compression. The launch comes after the last hit has settled.
-  const {hits,launch,land}=beats[shell]
+  const {hits,launch,land}=beats
   for(const [i,at] of hits.entries()){
     const pan=.29-.085*i
     hiss(at-.132,.21,pan,.27,.28,.127)
@@ -91,7 +79,5 @@ function effects(shell){
   for(let k=0;k<mix.length;k++)mix[k]=.82*tanh(mix[k]*1.38)
   return Buffer.from(mix.buffer)
 }
-for(const shell of [1,2]){
-  execFileSync(ffmpeg,['-v','error','-y','-f','f32le','-ar',String(rate),'-ac','2','-i','-',
-    '-c:a','pcm_s16le','assets/shell-'+shell+'.wav'],{input:effects(shell)})
-}
+execFileSync(ffmpeg,['-v','error','-y','-f','f32le','-ar',String(rate),'-ac','2','-i','-',
+  '-c:a','pcm_s16le','assets/shell-1.wav'],{input:effects()})

@@ -76,10 +76,11 @@ function blocks(scene,lit=false){
 function towers(box,rand){
   // Keep the space directly beyond the cast open even on a long lens.
   const sites=[[-16,-12,5,12],[-10,-17,4,7],[-6,-21,3,2],[.2,-23,5,1],
-    [7,-20,3,4],[12,-17,5,10],[17,-12,4,5]]
+    [7,-20,3,4],[12,-17,5,10],[17,-12,4,5],
+    [-14,15,5,9],[-7,19,5,4],[-1,21,4,2],[5,17,5,7],[12,15,5,11]]
   for(const s of [-1,1])for(let i=0;i<6;i++)sites.push([s*(19+rand()*5),i*6-7,4+rand(),1+rand()*10])
   for(const [x,z,w,y] of sites){
-    const s=Math.sign(x),edge=x-s*w/2
+    const s=Math.sign(x),edge=x-s*w/2,front=z-Math.sign(z)*w/2
     box(0x21322e,x,y-11,z,w,22,w)
     box(0x57625a,edge,y-11,z,.06,22,w)
     box(0x293c35,x,y+.36,z,w*.73,.72,w*.73)
@@ -87,7 +88,7 @@ function towers(box,rand){
     if(y>5){
       box(0x0c3545,x,y+1.65,z,.13,2.2,.13)
       box(0xff805c,x,y+2.8,z,.13,.14,.13)
-      box(0x798572,x+s*w*.37,y-2,z+w*.5,.07,4,.06)
+      box(0x798572,x+s*w*.37,y-2,front,.07,4,.06)
     }
     const cols=Math.floor(w*2.11),pitch=w/(cols+1)
     for(let row=y-.68;row>-6;row-=.6){
@@ -95,7 +96,7 @@ function towers(box,rand){
       box(0x627267,x,row+.254,z,w+.034,.043,w+.034)
       for(let i=1;i<=cols;i++){
         const u=i*pitch-w/2
-        box(pane(),x+u,row,z+w/2,pitch*.81,.35,.05)
+        box(pane(),x+u,row,front,pitch*.81,.35,.05)
         box(pane(),edge-s*.04,row,z+u,.04,.35,pitch*.81)
       }
     }
@@ -152,12 +153,14 @@ export function roof(scene){
   deck(scene,rand)
   metal(0x152c38,0,.17,-6.8,22,.34,.4)
   metal(0x33626b,0,.36,-6.8,22,.06,.46)
+  metal(0x152c38,0,.17,10.8,22,.34,.4)
+  metal(0x647167,0,.36,10.8,22,.06,.46)
   const rotors=[]
   for(const s of [-1,1]){
-    metal(0x152c38,s*10.8,.17,-.5,.4,.34,13)
+    metal(0x152c38,s*10.8,.17,2,.4,.34,18)
     neon(0xe9ebac,s*4.2,.27,-6.58,1.1,.066,.05)
     // Paired heat exchangers with dark louvers and spinning intake rotors.
-    const x=s*6.6
+    const x=s*7.8
     metal(0x0f2434,x,.14,-4.5,3.55,.28,2)
     metal(0x647167,x,.95,-4.5,3.4,1.4,1.8)
     metal(0x38463f,x,1.72,-4.5,3.58,.16,1.96)

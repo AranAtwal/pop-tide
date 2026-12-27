@@ -1,4 +1,4 @@
-// Split Second. The camera, pellet spread and both reactions are sampled
+// Split Second. The camera, pellet spread and reactions are sampled
 // from match time so even a late observer can see the correct punchline.
 import * as T from 'three'
 import {group,ball,cap,mochi} from '../drowning/cast.mjs'
@@ -15,8 +15,8 @@ function step(t,a,b){
   return f*f*(3-2*f)
 }
 const pulse=(t,a,b,c)=>step(t,a,b)-step(t,b,c)
-const {fire,repeat}=beats
-function reaction(t,hits){
+const {fire,hits,launch,land}=beats
+function reaction(t){
   // A short compression followed by a slower recoil for each pellet.
   let crush=0,push=0
   for(const impact of hits){
@@ -82,25 +82,21 @@ function shotgun(scene,hero){
       arm.quaternion.setFromUnitVectors(axis,delta.normalize())
     }
   })
-  return (t,second,{launch})=>{
-    const load=pulse(t,.506,.703,.885)+(second?pulse(t,2.72,2.86,2.98):0)
-    const aim=step(t,.43,.922),walk=second?step(t,2.17,3.01):0
-    const lower=second?step(t,2.965,3.26):0
-    const kick=pulse(t,fire,1.194,1.91)+(second?pulse(t,repeat,3.51,4.39):0)
-    const x=-3.72+2.3*walk
-    const stepHeight=.144*Math.abs(sin(walk*PI*3))
-    hero.pool.position.x=hero.shoes.position.x=x
-    hero.shoes.position.y=stepHeight*.75
-    hero.root.position.set(x-.22*kick,1.36+stepHeight+.04*sin(t*5),0)
-    hero.root.rotation.z=-.083*aim+.27*kick+.058*sin(walk*PI*6)
+  return t=>{
+    const load=pulse(t,.506,.703,.885)
+    const aim=step(t,.43,.922)
+    const kick=pulse(t,fire,1.194,1.91)
+    const x=hero.shoes.position.x
+    hero.root.position.set(x-.22*kick,1.36+.04*sin(t*5),0)
+    hero.root.rotation.z=-.083*aim+.27*kick
     for(const [i,e] of hero.eyes.entries()){
       e.brow.rotation.z=(i?1:-1)*(.18+.29*aim)
-      e.pupil.position.set(.087,.02-.128*lower,.245)
+      e.pupil.position.set(.087,.02,.245)
       e.eye.scale.y=1-.66*kick
     }
     slide.position.x=-.382*load
-    gun.position.set(x+.58-.34*kick,.944+.225*aim+stepHeight,.867)
-    gun.rotation.set(0,.13,-.25+.539*aim+.305*kick-.429*lower-(second?.12:.48)*step(t,launch+.38,launch+.85))
+    gun.position.set(x+.58-.34*kick,.944+.225*aim,.867)
+    gun.rotation.set(0,.13,-.25+.539*aim+.305*kick-.48*step(t,launch+.38,launch+.85))
     for(const grip of grips)grip()
   }
 }
@@ -109,39 +105,36 @@ function dodge(hero){
   const {root,hat,shoes,arms,eyes,mouth,smile}=hero
   const flyingHat=group(root.parent)
   flyingHat.add(hat)
-  return (t,second,{hits,launch,land})=>{
+  return t=>{
     const after=max(0,t-launch)
-    const {crush,push}=reaction(t,hits)
-    const lean=second?pulse(t,1.17,1.95,2.33)+step(t,3.055,4.08):step(t,1.26,2.91)
-    const brag=second?pulse(t,2.17,2.45,2.975):0
-    const hop=second?.34*sin(PI*unit((t-2.22)/.48)):0
+    const {crush,push}=reaction(t)
+    const lean=.42*step(t,1.2,2.02)+.58*step(t,2.02,2.83)
     const fear=step(t,hits[0]-.47,hits[0]-.074)
-    const tilt=-1.03*lean+.105*brag-.073*push-.105*crush
+    const tilt=-1.03*lean-.073*push-.105*crush
     const x=2.55+.81*lean+.13*push
-    const y=1.36-.325*lean+hop+.095*push
+    const y=1.36-.325*lean+.095*push
     const flight=after*(.12+.88*step(after,0,.42))
     root.position.set(x+flight*14+.086*crush,y+flight*(7-6*flight)+.04*crush,-.18-flight*2.5)
-    root.rotation.set(-.125-.046*lean,-.57+.61*brag+.034*push,tilt-flight*7,'ZXY')
+    const pitch=-.125-.046*lean-.106*step(t,2.56,3.64)
+    const yaw=-.57+.061*push
+    root.rotation.set(pitch,yaw,tilt-flight*7,'ZXY')
     root.scale.set(1+.048*lean+.115*crush,1-.09*lean-.213*crush,1+.065*crush)
     root.visible=after<.8
-    shoes.position.y=hop
     shoes.rotation.z=.08*sin(PI*unit(after/.34)*2)
     hero.pool.position.x=2.55+(.33*lean+.06*push)*(1-step(after,0,.29))
     for(const [i,e] of eyes.entries()){
       const side=i?1:-1
-      arms[i].position.y=-.32+.54*brag+.26*lean
-      arms[i].rotation.set(0,-side*.24,side*(-.65+1.89*brag+.17*fear)+(i?3.11:.93)*lean)
-      e.eye.scale.y=(1-.46*brag-.15*lean+.36*fear)*(1-.87*crush)
-      e.pupil.position.set(-.103+.115*brag,.034+.071*lean-.183*fear,.25)
-      e.brow.position.y=.53+.104*fear+.1*side*brag
+      arms[i].position.y=-.32+.26*lean
+      arms[i].rotation.set(0,-side*.24,side*(-.65+.17*fear)+(i?3.11:.93)*lean)
+      e.eye.scale.y=(1-.15*lean+.36*fear)*(1-.87*crush)
+      e.pupil.position.set(-.103,.034+.071*lean-.183*fear,.25)
+      e.brow.position.y=.53+.104*fear
       e.brow.rotation.z=side*(.17-.4*fear)
     }
     smile.visible=fear<.23
-    smile.scale.setScalar(1+.36*brag)
     mouth.visible=!smile.visible
     mouth.scale.setScalar(.76+.87*fear+.48*crush)
-    // A wide spread or the follow-up blast knocks the player clean out
-    // of their shoes. The real hat falls back onto the empty pair.
+    // Only the hat comes back to the empty shoes.
     if(after===0){
       flyingHat.position.copy(root.position)
       flyingHat.rotation.copy(root.rotation)
@@ -151,7 +144,7 @@ function dodge(hero){
       const arc=7.36*u*(1-u)+.37*Math.abs(sin(17*bounce))*exp(-6*bounce)
       flyingHat.scale.set(1+.048*(1-u),1-.09*(1-u),1)
       flyingHat.position.set(x+(2.55-x)*u,y-(y+.4)*u+arc,-.18+.18*u)
-      flyingHat.rotation.set(-.171*(1-u),-.434*(1-u),tilt*(1-u)-2*PI*u+.16*sin(21*bounce)*exp(-7*bounce),'ZXY')
+      flyingHat.rotation.set(pitch*(1-u),yaw*(1-u),tilt*(1-u)-2*PI*u+.16*sin(21*bounce)*exp(-7*bounce),'ZXY')
     }
   }
 }
@@ -198,19 +191,22 @@ function contact(scene,index){
 }
 function volley(scene){
   const pellets=[]
-  const ringGeo=new T.TorusGeometry(.146,.009,5,28)
+  const ringGeo=new T.TorusGeometry(.132,.009,5,32)
   const shine=new T.MeshBasicMaterial({color:0xfff4b7})
-  const ringMat=new T.MeshBasicMaterial({color:0xe1ffcb,transparent:true,opacity:.24,depthWrite:false})
+  // Let the wakes dissipate before they stack across the eyes head-on.
+  const wakes=Array.from({length:8},(_,j)=>new T.MeshBasicMaterial({
+    color:0xe1ffcb,transparent:true,opacity:.245*(1-j/8)**1.4,depthWrite:false
+  }))
   for(let i=0;i<9;i++){
     const orb=group(scene)
     ball(orb,0xa0662e,0,0,0,.112,.084,.084)
     ball(orb,0xffe285,.014,.035,.063,.082,.016,.019).material=shine
     ball(orb,brass,-.225,0,0,.175,.009,.009).material=shine
-    for(let j=0;j<5;j++){
-      const ring=new T.Mesh(ringGeo,ringMat)
+    for(const [j,material] of wakes.entries()){
+      const ring=new T.Mesh(ringGeo,material)
       ring.rotation.y=PI/2
-      ring.position.x=-.16-.234*j
-      ring.scale.setScalar(.63+j*.26)
+      ring.position.x=-.16-.195*j
+      ring.scale.setScalar(.55+j*.21)
       orb.add(ring)
     }
     pellets.push(orb)
@@ -225,11 +221,10 @@ function volley(scene){
     p.material=new T.MeshBasicMaterial({color:0xccdfbd,transparent:true,depthWrite:false})
     return p
   })
-  return (t,second,{hits,launch})=>{
-    const again=second && t>=repeat
-    const age=t-(again?repeat:fire)
-    const x=again?1.26:-1.11,y=again?.986:1.87
-    const {crush,push}=reaction(t,hits)
+  return t=>{
+    const age=t-fire
+    const x=-1.11,y=1.87
+    const {crush,push}=reaction(t)
     flame.visible=age>=0 && age<.15
     flame.position.set(x,y,.58)
     flame.scale.setScalar(1.12*(1-step(age,0,.15)))
@@ -241,23 +236,23 @@ function volley(scene){
       glow.intensity=flame.visible?17*(1-step(age,0,.15)):0
     }
     for(const [i,p] of pellets.entries()){
-      if(i<4 && (!second || again)){
-        const endX=2.53+.145*i+(second&&i===0?-.11:0)
+      if(i<4){
+        const endX=2.53+.145*i
         const endY=[1.23,.78,1.68,1.36][i]
         const endZ=[.29,.19,.246,.331][i]
-        const u=age/(hits[i]-(again?repeat:fire))
+        const u=age/(hits[i]-fire)
         p.visible=u>=0 && u<1
         p.position.set(x+(endX-x)*u,y+(endY-y)*u,.58+(endZ-.58)*u)
         p.rotation.z=Math.atan2(endY-y,endX-x)
         contacts[i](t-hits[i],endX,endY,endZ)
       }else{
-        if(i<4)contacts[i](-1)
-        const u=age/((again?.6:second?.736:1.68)+.046*i)
+        const u=age/(1.68+.046*i)
         p.visible=u>=0 && u<1.65
-        const dy=again?1.48+.12*i:1.04+.088*i
-        const dx=again?3.24:4.85
+        const dy=1.04+.088*i
+        const dx=4.85
         p.position.set(x+dx*u,y+dy*u,.58+u*(1.19*cos(i*4.36)-.58))
         p.rotation.z=Math.atan2(dy,dx)
+        p.rotation.y=-Math.atan2(1.19*cos(i*4.36)-.58,dx)
       }
     }
     for(const [i,p] of smoke.entries()){
@@ -270,7 +265,7 @@ function volley(scene){
   }
 }
 
-function lens(camera,t,second,{hits,launch}){
+function lens(camera,t){
   const shot=(x,y,z,tx,ty,fov,roll=0)=>{
     camera.position.set(x,y,z)
     camera.lookAt(tx,ty,0)
@@ -280,27 +275,22 @@ function lens(camera,t,second,{hits,launch}){
   }
   if(t<.5)return shot(1.6-t*1.5,1.2,12.2-t*2,-.37,1.44,32,.027)
   if(t<1)return shot(.3,1.39,4.35,-2.49,1.51,37,-.072)
-  if(t<1.51){
+  if(t<1.45){
     const kick=pulse(t,fire,1.18,1.48)
     return shot(-1.81,1.72+.29*kick,11.04,-.18,1.58,32+.75*kick,.028*kick)
   }
-  if(second && t<2.82){
-    const f=step(t,1.51,2.82)
-    return shot(-.4+2.16*f,2.23-.84*f,5.19,2.77,1.51+.15*f,41,-.053)
-  }
-  if(second && t<3.62)return shot(1.18,1.5,7.67,1.38,1.49,36,.029)
-  // Travel around the recoil as the heels stay put. The final sweep
-  // pulls out to the empty shoes and shooter in one continuous motion.
-  const start=second?3.57:1.48
-  const orbit=step(t,start,launch+.26)
-  const a=(second?-.41:-.97)*(1-orbit)+.24*orbit
-  const {crush,push}=reaction(t,hits)
-  const out=step(t,launch+.11,launch+(second?.74:1.07))
-  const target=2.53+.57*orbit+.093*push-(second?2.21:3.76)*out
-  const radius=5.5-.60*sin(PI*orbit)+(second?2.98:6.37)*out
-  const rise=sin(PI*orbit)
-  return shot(target+sin(a)*radius,1.46+1.46*rise+.29*out+.041*crush,cos(a)*radius,
-    target,1.49-.29*rise+.13*out,38.2-1.5*rise+.43*crush,-.153*rise+.011*crush)
+  // Wrap from behind the victim, up over the muzzle line and down
+  // past their face. Ease to a crawl as the last impacts land.
+  const u=unit((t-1.45)/(launch-1.45))
+  const sweep=1-(1-u)**2.48
+  const {crush,push}=reaction(t)
+  const out=step(t,launch+.11,launch+1.07)
+  const a=-4.12+4.49*sweep-.29*out
+  const crest=sin(PI*sweep)**6
+  const target=2.61+.6*step(t,1.45,2.78)+.093*push-4.02*out
+  const radius=5.74-.94*sin(PI*u)+6.13*out
+  return shot(target+sin(a)*radius,1.57+2.84*crest+1.52*(1-sweep)**2+.08*out+.041*crush,cos(a)*radius,
+    target,1.34-.21*crest+.28*out,38.2-1.5*crest+.43*crush,-.126*sin(2*PI*sweep)+.011*crush)
 }
 
 export function stage(renderer,shooter,rider,prepare){
@@ -317,14 +307,13 @@ export function stage(renderer,shooter,rider,prepare){
   const aim=shotgun(scene,hero),evade=dodge(target),spread=volley(scene)
   const expose=grade(scene,renderer)
   prepare(scene)
-  return (t,shell)=>{
-    const second=shell===2,beat=beats[shell]
+  return t=>{
     expose(t)
     city(t)
-    aim(t,second,beat)
-    evade(t,second,beat)
-    spread(t,second,beat)
-    lens(camera,t,second,beat)
+    aim(t)
+    evade(t)
+    spread(t)
+    lens(camera,t)
     renderer.render(scene,camera)
   }
 }

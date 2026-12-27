@@ -1140,7 +1140,7 @@
     const length=night.cinema.featureSeconds(scene)
     const inClip=scene.elapsed<length
     const audio=!inClip?sting:scene.drowning?splash:
-      scene.shotgunShell?$('shell-'+scene.shotgunShell):null
+      scene.shotgunShell?$('shotgun-sound'):null
     const cueStart=inClip ? 0 : length || scene.duration*.4-1.6
     const cueTime=scene.elapsed-cueStart
     if (playing && playing!==audio) stopCue()
