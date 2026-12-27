@@ -53,6 +53,36 @@ async function shot(p,shell,mode){
     if(!duel)assert(await p.evaluate(()=>s.turn===2 && s.stamina===Tide.maxStamina && s.clock>33))
   }
 }
+// Rejoining at an impact must produce the same picture as playing
+// through it. Check the grade on the pixels and its isolation from water.
+async function checkGrade(p){
+  const result=await p.evaluate(()=>{
+    const victim={seat:1,swatch:1},shooter={seat:0,swatch:0}
+    const sample=document.createElement('canvas')
+    sample.width=96
+    sample.height=54
+    const g=sample.getContext('2d',{willReadFrequently:true})
+    function frame(t,shell){
+      const img=EmptyHat.pose(victim,t,shell?shooter:undefined,shell)
+      g.drawImage(img,0,0,96,54)
+      const pixels=g.getImageData(0,0,96,54).data
+      const sums=[0,0,0]
+      for(let i=0;i<pixels.length;i+=4)for(let k=0;k<3;k++)sums[k]+=pixels[i+k]
+      return {image:sample.toDataURL(),green:sums[1]>1.12*Math.max(sums[0],sums[2])}
+    }
+    const water=frame(1.9)
+    const clips=[1,2].map(n=>{
+      const t=n===1?3.06:4.16
+      const before=frame(t-.25,n)
+      const hit=frame(t,n)
+      frame(5.9,n)
+      const seek=frame(t,n)
+      return hit.green && before.image!==hit.image && hit.image===seek.image
+    })
+    return [...clips,water.image===frame(1.9).image]
+  })
+  assert.deepEqual(result,[true,true,true])
+}
 async function check(browser,mode){
   const p=await browser.newPage({viewport:{width:960,height:540},reducedMotion:mode==='still'?'reduce':'no-preference'})
   p.setDefaultTimeout(15000)
@@ -64,7 +94,11 @@ async function check(browser,mode){
       return type==='webgl2'?null:original.call(this,type,...args)
     }
   })
+  p.on('console',msg=>{
+    if(msg.type()==='error' && /shader|webgl/i.test(msg.text()))errors.push('WebGL rendering error')
+  })
   await p.goto(url)
+  if(mode==='live')await checkGrade(p)
   await p.evaluate(()=>{
     const original=EmptyHat.pose
     window.poses=[]

@@ -25,30 +25,30 @@ function wash(g,y,h,...colors){
 function skyline(scene,rand){
   scene.background=new T.Color(0x061328)
   const sky=paint(scene,new T.CylinderGeometry(58,58,88,96,1,true),4096,1024,g=>{
-    wash(g,0,580,'#061328','#071935','#073049','#09635e','#47d99c')
-    wash(g,580,444,'#47d99c','#123453','#061328')
+    wash(g,0,580,'#182d26','#355644','#8da68b','#bfceb1','#eff6d5')
+    wash(g,580,444,'#d4ebc2','#5c7868','#0b1916')
     for(let i=0;i<700;i++){
-      g.fillStyle=rand()<.5?'#acffe84a':'#bcffff92'
-      g.fillRect(rand()*4096,rand()*440,1,1)
+      g.fillStyle=rand()<.5?'#1c2d2105':'#f7fff109'
+      g.fillRect(rand()*4096,rand()*435,100+rand()*350,rand()*42)
     }
     for(let layer=0;layer<2;layer++){
       for(let x=0;x<4096;){
         const w=12+Math.floor(rand()*22)+layer*10
         const h=24+rand()*82+45*Math.abs(Math.sin((x-2048)/113))-25*layer
         const y=Math.floor(540-h)
-        g.fillStyle=layer?'#0e4652':'#1b746a'
+        g.fillStyle=layer?'#425c50':'#798f81'
         g.fillRect(x,y,w,700-y)
         g.fillRect(x+w*.2,y-8,w*.6,9)
         if(rand()<.3)g.fillRect(x+w*.5,y-28,1,28)
         g.fillStyle=layer?'#082a4559':'#0b435b59'
         g.fillRect(x,y,w*.32,700-y)
         for(let row=y+4;row<614;row+=6){
-          g.fillStyle=rand()<.9?'#80ffcd5c':'#ffca7966'
+          g.fillStyle=rand()<.9?'#e9e5c960':'#14182466'
           for(let col=x+3;col<x+w-3;col+=5)if(rand()<.33)g.fillRect(col,row,3,2)
         }
         x+=w+Math.floor(rand()*6)
       }
-      wash(g,380,320,'#47f6bb00','#41e3a976','#082340')
+      wash(g,380,320,'#d2dfc100','#d5e3c997','#223026')
     }
   })
   sky.position.y=2
@@ -80,30 +80,31 @@ function towers(box,rand){
   for(const s of [-1,1])for(let i=0;i<6;i++)sites.push([s*(19+rand()*5),i*6-7,4+rand(),1+rand()*10])
   for(const [x,z,w,y] of sites){
     const s=Math.sign(x),edge=x-s*w/2
-    box(0x0b3043,x,y-11,z,w,22,w)
-    box(0x14505a,edge,y-11,z,.06,22,w)
-    box(0x0c3846,x,y+.36,z,w*.73,.72,w*.73)
-    box(0x3fafa0,x,y-.21,z,w+.1,.07,w+.1)
+    box(0x21322e,x,y-11,z,w,22,w)
+    box(0x57625a,edge,y-11,z,.06,22,w)
+    box(0x293c35,x,y+.36,z,w*.73,.72,w*.73)
+    box(0x82907c,x,y-.21,z,w+.1,.07,w+.1)
     if(y>5){
       box(0x0c3545,x,y+1.65,z,.13,2.2,.13)
       box(0xff805c,x,y+2.8,z,.13,.14,.13)
-      box(0x49c8ac,x+s*w*.37,y-2,z+w*.5,.07,4,.06)
+      box(0x798572,x+s*w*.37,y-2,z+w*.5,.07,4,.06)
     }
-    const cols=Math.floor(w*1.8),pitch=w/(cols+1)
+    const cols=Math.floor(w*2.11),pitch=w/(cols+1)
     for(let row=y-.68;row>-6;row-=.6){
-      const color=rand()<.13?0xe1ac6d:rand()<.55?0x62bba7:0x226a71
+      const pane=()=>rand()<.06?0xa3b3a9:rand()<.43?0x3a4740:0x192321
+      box(0x627267,x,row+.254,z,w+.034,.043,w+.034)
       for(let i=1;i<=cols;i++){
         const u=i*pitch-w/2
-        if(rand()<.42)box(color,x+u,row,z+w/2,pitch*.71,.21,.05)
-        if(rand()<.42)box(color,edge-s*.04,row,z+u,.04,.21,pitch*.71)
+        box(pane(),x+u,row,z+w/2,pitch*.81,.35,.05)
+        box(pane(),edge-s*.04,row,z+u,.04,.35,pitch*.81)
       }
     }
   }
 }
 
 function deck(scene,rand){
-  const floor=paint(scene,new T.PlaneGeometry(22,13),1760,1040,g=>{
-    wash(g,0,1040,'#0f313b','#285660','#0b1b31')
+  const floor=paint(scene,new T.PlaneGeometry(22,18),1760,1040,g=>{
+    wash(g,0,1040,'#444d45','#747970','#222a27')
     // Thin broken glints in the wet enamel, including pools below the beacons.
     for(let i=0;i<3500;i++){
       const x=rand()*1760,y=rand()*1040
@@ -111,13 +112,13 @@ function deck(scene,rand){
       g.fillRect(x,y,rand()*32,1+rand()*2)
     }
     for(let x=0;x<1760;x+=220)for(let y=0;y<1040;y+=160){
-      g.fillStyle='#6bb5ae45'
+      g.fillStyle='#b4d5b345'
       g.fillRect(x+2,y+2,219,159)
-      g.fillStyle='#0b172c75'
+      g.fillStyle='#191e1d57'
       g.fillRect(x,y,218,158)
       for(let u of [7,210])for(let v of [7,150])g.fillRect(x+u,y+v,4,4)
     }
-    g.strokeStyle='#79bab091'
+    g.strokeStyle='#e6e4ba45'
     g.lineWidth=5
     g.setLineDash([220,18])
     g.beginPath()
@@ -138,7 +139,7 @@ function deck(scene,rand){
     wash(g,0,95,'#02121eee','#02121e00')
   })
   floor.rotation.x=-Math.PI/2
-  floor.position.z=-.5
+  floor.position.z=2
   floor.material.map.anisotropy=4
 }
 
@@ -154,12 +155,12 @@ export function roof(scene){
   const rotors=[]
   for(const s of [-1,1]){
     metal(0x152c38,s*10.8,.17,-.5,.4,.34,13)
-    neon(0x70ffda,s*4.2,.27,-6.58,1.1,.066,.05)
+    neon(0xe9ebac,s*4.2,.27,-6.58,1.1,.066,.05)
     // Paired heat exchangers with dark louvers and spinning intake rotors.
     const x=s*6.6
     metal(0x0f2434,x,.14,-4.5,3.55,.28,2)
-    metal(0x335c69,x,.95,-4.5,3.4,1.4,1.8)
-    metal(0x173648,x,1.72,-4.5,3.58,.16,1.96)
+    metal(0x647167,x,.95,-4.5,3.4,1.4,1.8)
+    metal(0x38463f,x,1.72,-4.5,3.58,.16,1.96)
     for(let i=0;i<7;i++)metal(0x102030,x+s*.88,.49+i*.15,-3.55,1.23,.09,.14)
     neon(0xffaf60,x+s*.88,1.52,-3.59,.79,.045,.04)
     const rotor=paint(scene,new T.PlaneGeometry(1.24,1.24),128,128,g=>{

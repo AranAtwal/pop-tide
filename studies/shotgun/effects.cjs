@@ -3,6 +3,7 @@ const {execFileSync}=require('node:child_process')
 const ffmpeg='output/drowning/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe'
 const {sin,PI,exp,sqrt,min,tanh}=Math
 const rate=24000
+const beats=require('./beats.cjs')
 function effects(shell){
   let seed=920
   const random=()=>((seed=seed*16807%2147483647)/2147483647)*2-1
@@ -48,40 +49,44 @@ function effects(shell){
   // The crack stretches into a deep air rush as the camera swings round.
   for(const s of [1,-1])hiss(0,6,s,.127,.082,.24)
   pump(.552)
-  blast(1.1)
+  blast(beats.fire)
   slide(1.173,1.83,0,.121,106,26,1.68)
   for(let j=0;j<8;j++){
-    const start=1.4+j*.174
+    const start=1.33+j*(shell===2?.074:.166)
     const pan=-.81+j*.23
     hiss(start,.75,pan,.302,.13,.286)
     source(start,.72,pan,.029,(t,u)=>sin(6.28*t*(615+j*53-234*u))*sin(PI*u)**3)
   }
   if(shell===2){
-    // Little self-congratulatory squeak, cut short by the pump.
-    slide(3.31,.164,.29,.12,214,674)
-    for(const at of [3.56,3.712]){
-      slide(at,.114,.37,.113,679,384,1.5)
+    // The second load cuts the celebration short.
+    slide(2.209,.149,.29,.12,214,674)
+    for(const at of [2.38,2.501]){
+      slide(at,.114,.37,.102,679,384,1.5)
       slide(at,.114,.37,.044,1358,768,1.5)
     }
-    pump(4.1)
-    slide(4.432,.196,.32,.078,509,181)
-    blast(4.8)
-  }else{
-    slide(3.011,.29,.17,.078,880,383)
-    hiss(3.32,.307,.08,.34,.59,.13)
+    pump(2.74)
+    slide(3.012,.189,.32,.078,509,181)
+    blast(beats.repeat)
+    hiss(beats.repeat+.12,.77,.07,.285,.125,.196)
   }
-  const hit=shell===1?3.6:4.9
-  hiss(hit,.34,.32,.97,.55)
-  slide(hit,.24,.2,.6,185,32,4.6)
-  slide(hit+.054,.461,.63,.139,1145,174,2)
-  for(let j=0;j<15;j++){
-    const at=hit+.22+.376*random()**2
-    hiss(at,.075,.42*random(),.24,.97)
+  // A separate sharp contact, low thud and drawn-out air tail for each
+  // compression. The launch comes after the last hit has settled.
+  const {hits,launch,land}=beats[shell]
+  for(const [i,at] of hits.entries()){
+    const pan=.29-.085*i
+    hiss(at-.132,.21,pan,.27,.28,.127)
+    hiss(at,.083,pan,.72,.86)
+    hiss(at,.46,pan,.58,.18)
+    slide(at,.31,pan,.42,162-i*14,37,4.6)
+    slide(at+.03,.19,pan,.115,419-i*36,92,4)
+    for(let j=0;j<6;j++)hiss(at+.045+.234*random()**2,.071,.68*random(),.152,.87)
   }
+  hiss(launch-.071,.49,.44,.74,.25,.15)
+  slide(launch,.379,.24,.35,135,29,3.8)
+  slide(launch+.12,.48,.64,.095,886,125,2)
   for(const dt of [0,.18]){
-    const at=hit+(shell===1?1.48:.79)+dt
-    hiss(at,.144,.38,.38,.27)
-    slide(at,.13,.38,dt?.085:.219,219,63)
+    hiss(land+dt,.144,.38,.38,.27)
+    slide(land+dt,.13,.38,dt?.085:.219,219,63)
   }
   for(let k=0;k<mix.length;k++)mix[k]=.82*tanh(mix[k]*1.38)
   return Buffer.from(mix.buffer)

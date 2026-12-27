@@ -2,7 +2,7 @@
 const {chromium}=require('playwright-core')
 const {execFileSync}=require('node:child_process')
 const fs=require('node:fs')
-const root='output/shotgun'
+const root='output/shotgun/green'
 const tools='output/drowning/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe'
 async function main(){
   const browser=await chromium.launch({channel:'chrome'})
@@ -18,8 +18,8 @@ async function main(){
     for(const shell of [1,2]){
       if(process.argv.includes('--sheet')){
         const sheet=await p.evaluate(shell=>{
-          const times=[.1,.68,1.13,1.49,1.7,2.12,2.48,2.88,3.22,
-            ...(shell===1?[3.47,3.63,3.83,4.38,5.08,5.73]:[3.59,4.3,4.67,4.93,5.27,5.86])]
+          const times=[.1,.68,1.13,1.7,
+            ...(shell===1?[2.21,2.52,2.69,2.98,3.27,3.46,3.81,4.12,4.46,4.95,5.81]:[2.11,2.54,3.1,3.44,3.67,3.88,4.16,4.41,4.72,5.19,5.91])]
           const s=document.createElement('canvas')
           s.width=1200;s.height=1125
           times.forEach((t,i)=>s.getContext('2d').drawImage(pose(t,shell),i%3*400,Math.floor(i/3)*225,400,225))

@@ -424,10 +424,10 @@ night.cinema = (() => {
     credit(g,shooter,rider,'SNIPED',200)
   }
   function rooftopStill(g,shooter,rider,shell){
-    g.fillStyle='#122236'
+    g.fillStyle='#182d24'
     g.fillRect(0,0,1600,900)
     g.drawImage(skyline??=sunset(),0,0,1600,590)
-    g.fillStyle='#00827780'
+    g.fillStyle='#345834bc'
     g.fillRect(0,0,1600,590)
     for(const x of [313,1162]){
       g.fillStyle='#081126'
@@ -436,7 +436,7 @@ night.cinema = (() => {
       g.fill()
     }
     night.modelAt(g,313,559,11,shooter.seat,shooter.team,shooter.look,0,
-      {item:Tide.SHOTGUN,angle:shell===1?24:1})
+      {item:Tide.SHOTGUN,angle:shell===1?13:1})
     g.save()
     g.translate(1183,541)
     g.rotate(1.03)
@@ -444,7 +444,7 @@ night.cinema = (() => {
     night.modelAt(g,0,0,10,rider.seat,rider.team,rider.look,0)
     g.restore()
     for(let i=0;i<7;i++){
-      const x=760+i*55,y=shell===1?(i===3?511:298+sin(i*4)*65):556+sin(i*4)*58
+      const x=742+i*56,y=shell===1?(i%2?488:334)+sin(i*4)*49:527+sin(i*4)*55
       g.fillStyle=gold
       g.fillRect(x-76,y-2,76,5)
       g.beginPath()
@@ -453,7 +453,7 @@ night.cinema = (() => {
     }
   }
   function shotgun(g,shooter,rider,seconds,reduced,shell){
-    const t=reduced?(shell===1?2.8:4.7):seconds
+    const t=reduced?(shell===1?2.73:4.2):seconds
     const pose=window.EmptyHat?.pose(rider,t,shooter,shell)
     if(pose)g.drawImage(pose,0,0,1600,900)
     else rooftopStill(g,shooter,rider,shell)
