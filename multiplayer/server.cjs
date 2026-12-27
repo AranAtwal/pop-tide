@@ -23,8 +23,9 @@ const server = http.createServer((req, res) => {
     woff2: 'font/woff2',
     wav: 'audio/wav',
     jpg: 'image/jpeg',
+    txt: 'text/plain; charset=utf-8',
   }
-  const headers = { 'Content-Type': type[path.extname(name).slice(1)], 'Cache-Control': 'no-cache' }
+  const headers = { 'Content-Type': type[path.extname(name).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }
   const size = waveSizes.get(name)
   let range
   if (size) {
@@ -153,7 +154,7 @@ function info(r) {
   const counts = r.selection.mode === 'voting' ? tally(r) : null
   r.members.forEach((m, i) =>
     send(m.client, {
-      kind: 'info',
+      kind: 'info', protocol: Tide.roomProtocol,
       id: r.id,
       seat: i,
       secret: m.secret,
@@ -234,6 +235,7 @@ ws.on('connection', (client, req) => {
     if (!msg || typeof msg !== 'object') return
     if (!m) {
       if (msg.type !== 'join') return
+      if (msg.protocol !== Tide.roomProtocol) return fail('Game versions differ. Refresh in a minute and try again.')
       if (msg.id) {
         r = rooms.get(msg.id)
         if (!r) return fail('Room expired. Create another room.')

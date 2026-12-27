@@ -129,9 +129,10 @@
   window.onkeydown = e => {
     if (panel.open || e.ctrlKey || e.altKey || e.metaKey) return
     const key = e.code
+    // Preserve native activation when a player tabs to the match controls.
+    if (['Space','Enter','NumpadEnter'].includes(key) && e.target?.closest?.('nav')) return
     // A network snapshot can end the clip just before the next paint.
     if ((key==='Space' || key==='Enter') && (s.scene || !$('skip-scene').hidden)) {
-      if (e.target.closest?.('nav')) return
       e.preventDefault()
       if (!e.repeat && (key==='Space' || e.target===$('skip-scene'))) $('skip-scene').click()
       return

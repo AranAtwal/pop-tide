@@ -1929,7 +1929,9 @@ const Tide = (() => {
       canRetreat,
     }
   }
-  return { make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
+  // Bump when older rooms cannot share maps or interpret match snapshots.
+  const roomProtocol = 2
+  return { roomProtocol, make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
     validLook, lookLimits, sceneSeconds, ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

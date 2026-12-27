@@ -44,19 +44,36 @@ const custom = {
   nearby: -1, gold: [], every: 0, health: false, bundle: [],
 }
 
+test('incompatible guests cannot take a seat or replace a returning player', { timeout: 5000 }, async t => {
+  const connect = await localRooms(t)
+  const host = await connect(), guest = await connect()
+  host.send({ type: 'join' })
+  assert.match((await host.next('error')).reason, /Refresh/)
+  host.send({ type: 'join', protocol: Tide.roomProtocol })
+  const { id, secret, protocol } = await host.next()
+  assert.equal(protocol, Tide.roomProtocol)
+  for (const version of [undefined, protocol + 1]) {
+    guest.send({ type: 'join', id, secret, protocol: version })
+    assert.match((await guest.next('error')).reason, /Refresh/)
+  }
+  guest.send({ type: 'join', id, protocol })
+  assert.equal((await guest.next()).seat, 1)
+  assert.equal((await host.next()).seat, 0)
+})
+
 test('room creation checks settings and supports clients omitting them', { timeout: 5000 }, async t => {
   const connect = await localRooms(t)
   const a = await connect()
   for (const invalid of [{ rules: null }, { rules: { ammo: [] } }, { time: '60' }]) {
-    a.send({ type: 'join', ...invalid })
+    a.send({ type: 'join', protocol: Tide.roomProtocol, ...invalid })
     await a.next('error')
   }
-  a.send({ type: 'join' })
+  a.send({ type: 'join', protocol: Tide.roomProtocol })
   const { opts } = await a.next()
   assert.deepEqual(opts.rules, Tide.defaultRules)
   assert.equal(opts.time, 35)
   const b = await connect()
-  b.send({ type: 'join', rules: custom, time: 20 })
+  b.send({ type: 'join', protocol: Tide.roomProtocol, rules: custom, time: 20 })
   const created = await b.next()
   assert.deepEqual(created.opts.rules, custom)
   assert.equal(created.opts.time, 20)
@@ -65,9 +82,9 @@ test('room creation checks settings and supports clients omitting them', { timeo
 test('host rules survive votes, host transfers, reconnects and restarts', { timeout: 10000 }, async t => {
   const connect = await localRooms(t)
   const a = await connect(), b = await connect()
-  a.send({ type: 'join' })
+  a.send({ type: 'join', protocol: Tide.roomProtocol })
   const { id } = await a.next()
-  b.send({ type: 'join', id })
+  b.send({ type: 'join', protocol: Tide.roomProtocol, id })
   await a.next()
   const { secret } = await b.next()
   a.send({ type: 'openVote' })
@@ -115,7 +132,7 @@ test('host rules survive votes, host transfers, reconnects and restarts', { time
   b.send({ type: 'closeVote', id: ballot })
   assert.equal((await settings(b)).opts.map, 2)
   const c = await connect()
-  c.send({ type: 'join', id, rules: Tide.defaultRules, time: 20 })
+  c.send({ type: 'join', protocol: Tide.roomProtocol, id, rules: Tide.defaultRules, time: 20 })
   await settings(c)
   await settings(b)
 
@@ -135,7 +152,7 @@ test('host rules survive votes, host transfers, reconnects and restarts', { time
   b.close()
   assert.equal((await settings(c)).host, true)
   const rejoined = await connect()
-  rejoined.send({ type: 'join', id, secret })
+  rejoined.send({ type: 'join', protocol: Tide.roomProtocol, id, secret })
   assert.equal((await settings(rejoined)).seat, 0)
   await settings(c)
   await delay(1550) // Room restart cooldown.

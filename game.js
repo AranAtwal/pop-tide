@@ -597,7 +597,7 @@ function connect() {
   ws.onopen = () => {
     if (socket !== ws) return
     send({
-      type: 'join',
+      type: 'join', protocol: Tide.roomProtocol,
       name: connectedName,
       id: room,
       secret: sessionStorage.getItem('tide:' + room),
@@ -619,6 +619,17 @@ function connect() {
       return
     }
     if (msg.kind === 'info') {
+      // Pages and the room host can finish deploying at different times.
+      // Ignore already queued snapshots and the close event from this socket.
+      if (!Tide.roomProtocol || msg.protocol !== Tide.roomProtocol) {
+        socket = null
+        ws.close()
+        dialog('Room unavailable',
+          '<p>Game versions differ. Refresh in a minute and try again.</p><button id="leave">Back to local</button>',
+          false)
+        $('leave').onclick = leave
+        return
+      }
       room = msg.id
       seat = msg.seat
       host = msg.host

@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process')
 const { on, once } = require('node:events')
 const { setTimeout: delay } = require('node:timers/promises')
 const WebSocket = require('ws')
+const { roomProtocol } = require('../output/night-shift/arena')
 
 async function room(t) {
   const server = spawn(process.execPath, [require.resolve('./server.cjs')], {
@@ -36,10 +37,10 @@ async function room(t) {
     }
     clients.add(client)
     for (const bad of invalid) {
-      client.send('join', bad)
+      client.send('join', { protocol: roomProtocol, ...bad })
       await client.next('error')
     }
-    client.send('join', { id, ...options })
+    client.send('join', { protocol: roomProtocol, id, ...options })
     return client
   }
   // Drain one update per client, comparing public settings without logging credentials.
@@ -64,7 +65,7 @@ async function room(t) {
   return { join, sync }
 }
 
-test('legacy rooms default to free-for-all and ignore supplied team arrays', { timeout: 5000 }, async t => {
+test('rooms without team settings default to free-for-all and ignore supplied team arrays', { timeout: 5000 }, async t => {
   const { join, sync } = await room(t)
   const a = await join({ teams: [1, 0] }, [
     { teamCount: 1 }, { teamCount: 6 }, { teamCount: '2' }, { turnOrder: false },

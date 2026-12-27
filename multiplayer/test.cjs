@@ -88,6 +88,35 @@ async function checkIslandVote(hostPage, guestPage, target) {
   console.log('Shared random pick, individual votes, tiebreak, changed vote and separate start passed')
 }
 
+async function checkOlderServer(browser, site) {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.routeWebSocket('**/*', ws => ws.onMessage(() => {
+    // The previous server sent unversioned info and a snapshot back to back.
+    ws.send(JSON.stringify({ kind: 'info', running: true, seat: 0 }))
+    ws.send(JSON.stringify({ kind: 'state', round: 1, state: {} }))
+  }))
+  await page.goto(site)
+  await page.waitForFunction(() => who().ground && myTurn())
+  for (const key of ['Enter', 'Space']) {
+    await page.focus('#menu')
+    await page.keyboard.press(key)
+    await page.waitForSelector('#close', { timeout: 3000 })
+    assert(await page.evaluate(() => s.stamina === Tide.maxStamina && who().ground))
+    await page.click('#close')
+  }
+  await page.click('#menu')
+  await page.click('#room')
+  await page.click('#join')
+  await page.getByText(/Game versions differ/).waitFor({ timeout: 5000 })
+  await page.click('#leave')
+  await page.waitForFunction(() => !online && !panel.open && seat === -1 && round === -1)
+  assert.deepEqual(errors, [])
+  await page.close()
+  console.log('Incompatible room rejected before snapshot and local play restored')
+}
+
 async function test() {
   const server = process.env.SITE ? null : spawn(process.execPath, ['multiplayer/server.cjs'], {
     env: {...process.env, PORT:'0', HOST:'127.0.0.1'}, stdio:['ignore','pipe','inherit']
@@ -96,6 +125,16 @@ async function test() {
   try {
     const site = process.env.SITE || 'http://127.0.0.1:' + (await once(server.stdout,'data'))[0].toString().trim().split(' ').pop()
     browser = await chromium.launch({channel:'chrome'})
+    if (server) {
+      for (const font of ['lilita-one', 'nunito']) {
+        const licence = await fetch(site + '/assets/' + font + '-LICENSE.txt')
+        assert.equal(licence.status, 200)
+        assert.match(licence.headers.get('content-type'), /^text\/plain/)
+        assert((await licence.text()).length > 0)
+      }
+      assert.equal(await (await fetch(site + '/health')).text(), 'ok')
+      await checkOlderServer(browser, site)
+    }
     const a = await browser.newPage(), b = await browser.newPage()
     const errors = []
     for (const p of [a,b]) {
