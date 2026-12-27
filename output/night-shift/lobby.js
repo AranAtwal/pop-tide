@@ -113,6 +113,7 @@ night.lobby = (() => {
   function setup() {
     const draft = {teamCount:0, turnOrder:'teams', ...opts, teams:opts.teams?.slice() || null,
       looks:opts.looks?.slice() || [],
+      openingDraw:Math.floor(Math.random()*2**32), matchIndex:0,
       rules:opts.rules || Tide.defaultRules, seed: Math.floor(Math.random()*100000)}
     const names = Tide.names.map((name,i) => opts.names?.[i] || name)
     let nickname = connectedName
@@ -130,8 +131,8 @@ night.lobby = (() => {
       const actions = '<div class="time-field">'+icon('timer')+field('time','Turn length',times,draft.time)+'</div>' +
         '<button id="show-rules"></button>' +
         (privateRoom ? '<button id="join" class="primary">Create room'+icon('arrow')+'</button>' :
-        '<div class="play-actions"><button id="again">'+icon('restart')+'Restart</button>' +
-        '<button class="primary" id="play">'+icon('play')+'New match</button></div>')
+        '<div class="play-actions"><button id="again">'+icon('restart')+'<span>Restart<span id="restart-first"></span></span></button>' +
+        '<button class="primary" id="play">'+icon('play')+'<span>New match<span id="new-first" aria-live="polite"></span></span></button></div>')
       function choose(map) {
         draft.map = map
         selectMap(map)
@@ -187,6 +188,7 @@ night.lobby = (() => {
       $('count').onchange = players
       $('humans').onchange = () => { draft.humans=+$('humans').value; players() }
       players()
+      $('restart-first').textContent = s.players[Tide.nextMatch(opts).starter].name+' starts'
       $('again').onclick = rematch
       $('play').onclick = () => {
         draft.names = names.slice(0,draft.count).map((name,i)=>name.replace(/[^a-zA-Z0-9 _-]/g,'').trim()||Tide.names[i])
@@ -263,7 +265,7 @@ night.lobby = (() => {
   function room() {
     const settings = {...roomOpts, seed:roomOpts.seed ?? 0}
     if (!$('roster') || !!$('begin') !== host || cacheSeed !== settings.seed) {
-      const side = '<div class="roster-title"><h2>Players</h2><span id="occupancy"></span></div>' +
+      const side = '<div class="roster-title"><h2>Players</h2><span id="room-first" aria-live="polite"></span><span id="occupancy"></span></div>' +
         '<div id="roster" aria-live="polite"></div><button id="show-rules" aria-live="polite"></button>'
       const actions = '<div class="invitation"><input id="invite" aria-label="Room link" readonly>' +
         '<button id="copy">'+icon('link')+'<span>Copy link</span></button></div>' +

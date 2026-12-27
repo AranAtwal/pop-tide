@@ -30,17 +30,36 @@ async function fits(page) {
   assert(size.every(x=>x<=1),'Lobby overflow '+size.join(','))
 }
 
+const markedSeat = p => p.locator('.player-slot').evaluateAll(rows=>rows.findIndex(row=>row.classList.contains('starts')))
+// Model each side as a queue. Only the starting team opens mid-queue.
+function turns(teams,order,first,limit=6) {
+  assert(first>=0 && first<teams.length)
+  if (order==='players') return Array.from({length:limit},(_,i)=>(i+first)%teams.length)
+  const queues = Array.from({length:new Set(teams).size},(_,t)=>teams.flatMap((id,i)=>id===t?[i]:[]))
+  const opener = queues[teams[first]]
+  opener.push(...opener.splice(0,opener.indexOf(first)))
+  return Array.from({length:limit},(_,i)=>{
+    const queue = queues[(teams[first]+i)%queues.length]
+    const seat = queue.shift()
+    queue.push(seat)
+    return seat
+  })
+}
 async function localMatches(page) {
   // Compare six real handoffs with the expected seat sequence, including
   // a team switch that makes the two turn-order options visibly different.
-  for (const [teams,order,expected] of [
-    [[0,0,0,1,1,1],'teams',[0,3,1,4,2,5,0]],
-    [[0,0,1,1,2,2],'teams',[0,2,4,1,3,5,0]],
-    [[1,1,0,0,2,2],'players',[0,1,2,3,4,5,0]],
+  for (const [teams,order] of [
+    [[0,0,0,1,1,1],'teams'],
+    [[0,0,1,1,2,2],'teams'],
+    [[1,1,0,0,2,2],'players'],
   ]) {
     await page.selectOption('#team-count',String(new Set(teams).size))
     for (const [i,t] of teams.entries()) await choose(page,i,t)
     await page.selectOption('#turn-order',order)
+    const expected = turns(teams,order,await markedSeat(page),7)
+    const names = await page.locator('#names input').evaluateAll(els=>els.map(el=>el.value))
+    assert.equal(await page.textContent('#new-first'),names[expected[0]]+' starts')
+    assert.deepEqual(await page.locator('#turn-list img').evaluateAll(els=>els.map(el=>el.alt)),expected.slice(0,6).map(i=>names[i]))
     await page.click('#play')
     assert.deepEqual(await page.evaluate(()=>s.players.map(p=>p.team)),teams)
     for (const [n,i] of expected.entries()) {
@@ -53,7 +72,15 @@ async function localMatches(page) {
   assert(await page.isHidden('#rotation'))
   assert.equal(await page.locator('.team-badge').count(),0)
   await checkKits(page,Array(6).fill(null))
+  const first = await markedSeat(page)
+  assert(first>=0)
   await page.click('#play')
+  assert.equal(await page.evaluate(()=>s.turn),first)
+  await page.click('#menu')
+  const next = (first+1)%6
+  assert.equal(await page.textContent('#restart-first'),await page.evaluate(i=>s.players[i].name+' starts',next))
+  await page.click('#again')
+  assert.equal(await page.evaluate(()=>s.turn),next)
   assert(await page.evaluate(()=>s.players.every(p=>p.team==null)))
   // Use a fixed Skipper Isles layout to put Fizz in a clear line of fire.
   // Repeat the same mouse shot with Fizz as the final opposing player.
@@ -76,8 +103,10 @@ async function localMatches(page) {
       await page.waitForSelector('#replay')
       assert.equal(await page.textContent('#panel h1'),'◆ Coral wins!')
       assert.match(await page.textContent('#panel table'),/● Sky · Fizz/)
+      assert.match(await page.textContent('#panel'),/Fizz starts/)
       await page.click('#replay')
       await page.waitForFunction(()=>!s.over && s.players[5].hp===100)
+      assert.equal(await page.evaluate(()=>s.turn),5)
       assert.deepEqual(await page.evaluate(()=>s.players.map(p=>p.team)),[0,0,0,0,0,1])
     }
   }
@@ -116,6 +145,7 @@ async function main() {
     // Sample the centres of all six underfoot markers on a fixed full-map
     // camera. This also detects a missing indicator or a seat-based tint.
     await a.selectOption('#map','3')
+    await a.selectOption('#humans','6')
     await a.click('#play')
     await a.waitForFunction(()=>s.map===3 && opts.teamCount===5 && zoom===.5)
     await a.waitForFunction(()=>s.players.map(p=>{
@@ -141,7 +171,9 @@ async function main() {
     await choose(a,2,1)
     await choose(a,4,1)
     const preview = () => a.locator('#turn-list img').evaluateAll(els=>els.map(el=>el.alt))
-    assert.deepEqual(await preview(),['Snowstorm','Mochi','Snowstorm','Clover','Snowstorm','Peach'])
+    const localNames = ['Snowstorm','Mochi','Clover','Peach','Boba','Fizz']
+    const sides = [0,1,1,1,1,1]
+    assert.deepEqual(await preview(),turns(sides,'teams',await markedSeat(a)).map(i=>localNames[i]))
     await a.selectOption('#count','5')
     assert.deepEqual(await counts(a),['◆ 1','● 4'])
     await a.selectOption('#count','6')
@@ -149,7 +181,7 @@ async function main() {
     await a.selectOption('#humans','6')
     await choose(a,5,1)
     await a.selectOption('#turn-order','players')
-    assert.deepEqual(await preview(),['Snowstorm','Mochi','Clover','Peach','Boba','Fizz'])
+    assert.deepEqual(await preview(),turns(sides,'players',await markedSeat(a)).map(i=>localNames[i]))
     if (!process.argv.includes('--lobby')) await localMatches(a)
     await a.selectOption('#team-count','2')
     await a.selectOption('#turn-order','teams')
@@ -205,31 +237,42 @@ async function main() {
     console.log('Six clients confirmed teams, guest choice, vote, both turn previews, blocked empty side and restored start')
     assert.deepEqual(errors,[])
     if (process.argv.includes('--lobby')) return
+    const first = await markedSeat(a)
+    const seats = turns(sides,'teams',first,11)
+    const names = await a.evaluate(()=>roster.map(p=>p.name))
+    await all(async p=>{
+      assert.equal(await markedSeat(p),first)
+      assert.equal(await p.textContent('#room-first'),names[first]+' starts')
+      assert.deepEqual(await p.locator('#turn-list img').evaluateAll(els=>els.map(el=>el.alt)),seats.slice(0,6).map(i=>names[i]))
+    })
     await a.click('#begin')
     await all(p=>p.waitForFunction(()=>ready && round===1 && s.map===3 && game.rules && opts.time===60))
     await all(async p=>{
       assert.deepEqual(await p.evaluate(()=>s.players.map(q=>q.team)),[0,1,1,1,1,1])
     })
     await shot(b,'field')
-    await b.keyboard.press('p')
+    await pages[(first+1)%6].keyboard.press('p')
     await b.click('#menu')
     assert.match(await b.textContent('#panel'),/● Sky · ThunderCat/)
     await b.click('#close')
     assert.equal(await a.evaluate(()=>s.n),0)
-    for (const [n,i] of [0,1,0,2,0,3,0,4,0,5,0].entries()) {
+    for (const [n,i] of seats.entries()) {
       await all(p=>p.waitForFunction(([n,i])=>s.n===n && s.turn===i && s.phase==='aim',[n,i]))
       await all(async p=>assert.equal(await p.evaluate(()=>s.circuit), n===10 ? 2 : 1))
       if (n===3) {
         await b.reload()
         await b.waitForFunction(()=>ready && seat===1 && round===1 && s.n===3)
-        assert.equal(await b.evaluate(()=>game.nextSeat()),0)
+        assert.equal(await b.evaluate(()=>game.nextSeat()),seats[n+1])
       }
       if (n===10) break
       await pages[i].keyboard.press('p')
     }
     await a.click('#menu')
     await a.click('#begin')
-    await all(p=>p.waitForFunction(()=>round===2 && s.turn===0 && game.nextSeat()===1))
+    await all(p=>p.waitForFunction(()=>round===2 && s.n===0))
+    const second = await a.evaluate(()=>s.turn)
+    assert.notEqual(sides[first],sides[second])
+    await all(async p=>assert.deepEqual(await p.evaluate(()=>[s.turn,game.nextSeat()]),turns(sides,'teams',second,2)))
     pages.shift()
     await a.close()
     await b.waitForFunction(()=>host)

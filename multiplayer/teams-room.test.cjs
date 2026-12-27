@@ -141,8 +141,11 @@ test('membership survives lobby churn, host transfer, reconnect and rematch', { 
   a.close()
   await sync([0, 1, 1], 'players')
   assert.equal(c.info.host, true)
-  c.send('restart')
+  const first = c.info.opts.starter
+  assert.equal(first,d.info.opts.starter)
+  c.send('restart', {starter:(first+1)%3})
   await sync([0, 1, 1], 'players')
+  assert.equal(c.info.opts.starter,first)
   assert.equal(c.info.running, true)
   c.send('teamCount', { teamCount: 0 })
   c.send('team', { memberId: d.memberId, team: 0 })
@@ -158,6 +161,8 @@ test('membership survives lobby churn, host transfer, reconnect and rematch', { 
   await delay(1550) // Room restart cooldown.
   d.send('restart')
   await sync([0, 1, 1], 'players')
+  assert.notEqual(d.info.opts.teams[d.info.opts.starter],d.info.opts.teams[first])
+  assert.equal(d.info.opts.starter,rejoined.info.opts.starter)
   assert.equal(rejoined.info.round, 2)
 })
 

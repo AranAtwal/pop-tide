@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const assert = require('node:assert/strict')
+const openingOrder = require('./browser-order.cjs')
 
 async function localCheck(page) {
   await page.click('#menu')
@@ -30,15 +31,17 @@ async function localCheck(page) {
   const sink=ids=>page.evaluate(ids=>{
     for(const i of ids) Object.assign(s.players[i],{y:s.tide+20,ground:false})
   },ids)
-  await sink([0,1])
+  const first = await page.evaluate(()=>s.turn)
+  const order = Array.from({length:6},(_,i)=>(first+i)%6)
+  await sink(order.slice(0,2))
   await page.waitForFunction(()=>s.scene?.victims.length===2)
   assert.deepEqual(await page.evaluate(()=>[s.scene.final,s.scene.duration]),[false,7])
   await page.waitForFunction(()=>!$('strike').paused)
   await page.keyboard.down('Space')
-  await page.waitForFunction(()=>!s.scene && s.turn===2,null,{timeout:1500})
+  await page.waitForFunction(next=>!s.scene && s.turn===next,order[2],{timeout:1500})
   await page.keyboard.up('Space')
   assert(await page.evaluate(()=>$('skip-scene').hidden && $('strike').paused && s.stamina===Tide.maxStamina))
-  await sink([2,3,4,5])
+  await sink(order.slice(2))
   await page.waitForFunction(()=>s.scene?.victims.length===4 && s.scene.final)
   await page.waitForFunction(()=>!$('strike').paused)
   await page.click('#menu')
@@ -59,13 +62,14 @@ async function localCheck(page) {
   await page.selectOption('#count','2')
   await page.selectOption('#humans','2')
   await page.click('#play')
-  await sink([0])
+  const drowned = await page.evaluate(()=>s.turn)
+  await sink([drowned])
   await page.waitForFunction(()=>s.scene?.drowning && !$('drowning-sound').paused)
   assert(await page.evaluate(()=>s.scene.final && s.scene.duration===10 && $('strike').paused))
   await page.waitForFunction(()=>s.scene?.elapsed>=6 && !$('strike').paused)
   assert(await page.evaluate(()=>$('drowning-sound').paused && !s.over && !panel.open && s.deaths.length===1))
   await page.waitForFunction(()=>panel.open && s.over && !s.scene)
-  assert(await page.evaluate(()=>s.over===s.players[1].name+' wins!' && $('strike').paused))
+  assert(await page.evaluate(i=>s.over===s.players[i].name+' wins!' && $('strike').paused,1-drowned))
   console.log('Drowning finale, audio transition and automatic result passed')
 }
 
@@ -144,15 +148,17 @@ async function main() {
     const fallen = await host.evaluate(()=>s.players.findIndex(p=>Math.min(p.x,game.width-p.x)<300))
     assert.ok(fallen>=0)
     const pilot = pages[fallen], guest = pages[fallen===1 ? 2 : 1]
+    const order = await openingOrder(pages)
     const checkScene = async p=>{
       const state = await p.evaluate(()=>({
         seat:s.scene.victims[0].seat,look:s.scene.victims[0].look,cause:s.scene.victims[0].cause,
         count:s.scene.victims.length,final:s.scene.final,duration:s.scene.duration,turn:s.n,
       }))
-      assert.deepEqual(state,{seat:fallen,look:looks[fallen],cause:'water',count:1,final:false,duration:6,turn:fallen})
+      assert.deepEqual(state,{seat:fallen,look:looks[fallen],cause:'water',count:1,final:false,duration:6,turn:order.indexOf(fallen)})
     }
-    for (const [i,page] of pages.entries()) {
-      await page.waitForFunction(i=>myTurn() && s.n===i,i)
+    for (const [n,i] of order.entries()) {
+      const page = pages[i]
+      await page.waitForFunction(n=>myTurn() && s.n===n,n)
       if (i!==fallen) {
         await page.keyboard.press('p')
         continue
@@ -203,7 +209,7 @@ async function main() {
     await all(async p=>{
       await p.waitForFunction(()=>s.phase==='aim' && s.n===3 && s.circuit===2)
       const state = await p.evaluate(()=>[s.turn,s.deaths.length,s.players.map(q=>q.look),s.clock>58])
-      assert.deepEqual(state,[fallen===0?1:0,1,looks,true])
+      assert.deepEqual(state,[order.find(i=>i!==fallen),1,looks,true])
     })
     assert.deepEqual(errors,[])
     console.log('Ghost and survivor handoff retained the original costumes and turn order')

@@ -61,6 +61,10 @@ night.teams = (() => {
     const inRoom = !!$('roster')
     const sizes = Array.from({length:teamCount}, (_,i) => teams.filter(t => t===i).length)
     const missing = sizes.findIndex(n=>!n)
+    const first = missing < 0 ? settings.starter : null
+    const notice = inRoom ? $('room-first') : $('new-first')
+    const name = first == null ? '' : names[first]?.replace(/[^a-zA-Z0-9 _-]/g,'').trim() || Tide.names[first]
+    notice.textContent = name ? name+' starts' : ''
     $('rotation').hidden = !playing
     panel.querySelector('.lobby-body').classList.toggle('team-game',playing)
     if ($('play')) $('play').disabled = missing !== -1
@@ -72,6 +76,7 @@ night.teams = (() => {
 
     const rows = panel.querySelectorAll('.player-slot:not(.open-seat)')
     rows.forEach((row,i) => {
+      row.classList.toggle('starts', i === first)
       const team = playing ? teams[i] : null
       const kit = kits[team]
       const look = settings.looks?.[i]
@@ -125,7 +130,7 @@ night.teams = (() => {
       list.textContent = label(missing)+' needs a player before the match can start.'
       return
     }
-    const preview = Tide.turnPreview(teams,turnOrder,6)
+    const preview = Tide.turnPreview(teams,turnOrder,6,first)
     const slots = preview.map(i=>{
       const el = document.createElement('span')
       el.style.color = kits[teams[i]].ink
@@ -159,6 +164,8 @@ night.teams = (() => {
           }
         }
       }
+      if (names) draft.starter = draft.teams && new Set(draft.teams).size !== draft.teamCount ?
+        null : Tide.openingSeat(draft.count, draft.teams, draft.openingDraw)
       draw(draft,names?.slice(0,draft.count),
         (i,team)=>{draft.teams[i]=team; update()},
         (i,look)=>{draft.looks[i]=look; update()})
@@ -193,7 +200,7 @@ night.teams = (() => {
         $('shuffle-teams').onclick = () => send({type:'shuffleTeams'})
       }
     }
-    const key = JSON.stringify([$('roster').dataset.key,settings.teamCount,settings.turnOrder,settings.teams,settings.looks])
+    const key = JSON.stringify([$('roster').dataset.key,settings.teamCount,settings.turnOrder,settings.teams,settings.looks,settings.starter])
     // Ballots and rules updates shouldn't redraw or re-announce the turn list.
     if ($('roster').dataset.formation === key && (!settings.teamCount || new Set(settings.teams).size===settings.teamCount)) return
     $('roster').dataset.formation = key

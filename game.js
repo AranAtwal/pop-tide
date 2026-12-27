@@ -436,7 +436,7 @@ function menu() {
 $('menu').onclick = menu
 function rematch() {
   if (online) send({ type: 'restart' })
-  else start(opts)
+  else start(Tide.nextMatch(opts))
   panel.close()
 }
 function finish() {
@@ -479,7 +479,8 @@ function finish() {
       closing +
       '<table><tr><th>Player</th><th>Throws</th><th>' + (opts.teamCount ? 'Enemy damage' : 'Damage') + '</th><th>HP</th></tr>' +
       rows +
-      '</table><div class="row"><button id="setup">Match options</button>' +
+      '</table><p class="mini">Rematch · ' + s.players[Tide.nextMatch(opts).starter].name + ' starts</p>' +
+      '<div class="row"><button id="setup">Match options</button>' +
       (!online || host ? '<button id="replay" class="primary">Rematch</button>' : '') +
       '</div>',
     false,
@@ -571,7 +572,8 @@ function roomMenu() {
     'Private match',
     (roomOpts.teamCount ? '<p class="mini">' + (roomOpts.turnOrder === 'players' ? 'Individual turns' : 'Alternate teams') +
       ' · Friendly fire on</p>' : '') +
-    list + '<button id="show-rules">View match rules</button><p class="mini">The clock keeps running while this menu is open.</p>' +
+    list + '<p class="mini">Restart · ' + roster[Tide.nextMatch(roomOpts).starter].name + ' starts</p>' +
+      '<button id="show-rules">View match rules</button><p class="mini">The clock keeps running while this menu is open.</p>' +
       volumeRow +
       '<div class="row"><button id="leave">Leave</button>' +
       (host ? '<button class="primary" id="begin">Restart</button>' : '') +

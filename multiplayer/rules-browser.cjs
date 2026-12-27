@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const assert = require('node:assert/strict')
+const openingOrder = require('./browser-order.cjs')
 
 async function checkHighDrive(page) {
   // A full drive off this ridge reaches y=7. Inspect the actual actor
@@ -289,17 +290,19 @@ async function test() {
     }
     // Spawn positions change with the island seed. Aim above the shooter
     // so a terrain hit cannot cancel the second shell through self-damage.
+    const [first,second] = await openingOrder([a,b])
+    const shooter = [a,b][first]
     async function fire() {
-      await a.waitForFunction(()=>myTurn() && who().ground && !who().prep)
-      const x = await a.evaluate(()=>(800+(who().x-cx)*zoom)*canvas.clientWidth/1600)
-      await a.locator('main > canvas').click({position:{x,y:80}})
+      await shooter.waitForFunction(()=>myTurn() && who().ground && !who().prep)
+      const x = await shooter.evaluate(()=>(800+(who().x-cx)*zoom)*canvas.clientWidth/1600)
+      await shooter.locator('main > canvas').click({position:{x,y:80}})
     }
     await fire()
     await a.waitForFunction(()=>s.secondShell && s.phase==='aim')
     await fire()
-    for (const p of [a,b]) await p.waitForFunction(()=>s.turn===1 && s.players[0].ammo[4]===-1)
+    for (const p of [a,b]) await p.waitForFunction(([i,j])=>s.turn===j && s.players[i].ammo[4]===-1,[first,second])
     await b.reload()
-    await b.waitForFunction(()=>ready && seat===1 && s.turn===1)
+    await b.waitForFunction(i=>ready && seat===1 && s.turn===i,second)
     await b.click('#menu')
     await b.click('#show-rules')
     assert.equal(await b.inputValue('#ammo-4'),'-1')
@@ -310,6 +313,7 @@ async function test() {
     await a.click('#menu')
     await a.click('#begin')
     for (const p of [a,b]) await p.waitForFunction(()=>round===2 && s.item===4 && !s.crates.length)
+    assert.deepEqual(await openingOrder([a,b]),[second,first])
     assert.deepEqual(errors,[])
     console.log('Private room host edits, live guest inspection, vote, match start, two shells, rejoin and restart passed')
   } finally {

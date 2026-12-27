@@ -2,6 +2,7 @@ const { chromium } = require('playwright-core')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
+const openingOrder = require('./browser-order.cjs')
 
 // Check the actual dots drawn to the battlefield, including the side chosen
 // by the other player. A matching weapon selection alone is insufficient.
@@ -98,6 +99,7 @@ async function checkOlderServer(browser, site) {
     ws.send(JSON.stringify({ kind: 'state', round: 1, state: {} }))
   }))
   await page.goto(site)
+  await page.waitForSelector('#menu') // The site root refreshes into Night Shift.
   await page.waitForFunction(() => who().ground && myTurn())
   for (const key of ['Enter', 'Space']) {
     await page.focus('#menu')
@@ -190,6 +192,12 @@ async function test() {
     assert.equal(await a.inputValue('#volume'),'99')
     console.log('Independent lobby volume and mute restoration passed')
     console.log('Lobby and match started')
+    // The dynamite route below starts on the left shelf (the host).
+    const [first] = await openingOrder([a,b])
+    if (first===1) {
+      await b.keyboard.press('p')
+      for (const p of [a,b]) await p.waitForFunction(()=>s.n===1 && s.turn===0)
+    }
     assert.equal(await b.evaluate(() => myTurn()),false)
     for (const key of ['7','6','1']) {
       await a.keyboard.press(key)

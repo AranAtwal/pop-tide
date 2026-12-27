@@ -146,6 +146,12 @@ function pickIsland(r, m, msg) {
   }
   info(r)
 }
+// Draw once. Lobby changes reuse the same draw and reconnects never
+// advance the rotation. No client supplies the starting seat.
+function lobbyStarter(r, teams) {
+  if (r.members.length < 2 || (teams && new Set(teams).size !== r.opts.teamCount)) return null
+  return Tide.openingSeat(r.members.length, teams, r.opts.openingDraw)
+}
 function info(r) {
   const list = r.members.map((m) => ({
     memberId: m.memberId, name: m.name, online: !!m.client, host: r.leader === m,
@@ -165,6 +171,7 @@ function info(r) {
       // Only send each player their own choice and the shared totals.
       opts: r.match ? r.opts : {
         ...r.opts,
+        starter: lobbyStarter(r, teams),
         teams,
         looks: r.members.map(m=>m.look),
         selection: counts ? { ...r.selection, counts, mine: m.vote ?? null } : r.selection,
@@ -259,6 +266,7 @@ ws.on('connection', (client, req) => {
             map: isIsland(msg.map) ? msg.map : Tide.openingMatch.map,
             seed: Math.floor(Math.random() * 100000),
             time, rules, teamCount, turnOrder,
+            openingDraw: randomInt(2 ** 32), matchIndex: 0,
           },
         }
         rooms.set(id, r)
@@ -319,7 +327,7 @@ ws.on('connection', (client, req) => {
       if (teams && new Set(teams).size !== r.opts.teamCount) return info(r)
       r.departed.clear()
       r.opts = {
-        ...r.opts,
+        ...(r.match ? Tide.nextMatch(r.opts) : {...r.opts, starter: lobbyStarter(r, teams)}),
         teams,
         count: r.members.length,
         humans: r.members.length,

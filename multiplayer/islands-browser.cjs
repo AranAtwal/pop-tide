@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const assert = require('node:assert/strict')
+const openingOrder = require('./browser-order.cjs')
 
 async function main() {
   const server = spawn(process.execPath,[require.resolve('./server.cjs')],{
@@ -52,66 +53,80 @@ async function main() {
     const layout = p=>p.evaluate(()=>[game.heights, s.players.map(q=>[q.x,q.y]), s.seed])
     assert.deepEqual(await layout(a),await layout(b))
     console.log('Default, all new previews, vote and shared opening terrain passed')
-    await a.keyboard.press('8')
+    const pages = [a,b]
+    const [first,second] = await openingOrder(pages)
+    const shooter = pages[first], observer = pages[second]
+    await shooter.keyboard.press('8')
     await both(p=>p.waitForFunction(()=>s.item===Tide.SNIPER))
-    await b.keyboard.press('1')
-    const [x,y] = await a.evaluate(()=>[Math.round(who().x*.4), Math.round((who().y+160)*.4)])
-    await a.mouse.move(x,y)
-    await a.mouse.down()
-    await a.waitForFunction(()=>s.chargeDir===-1 && s.power>.75)
-    await a.mouse.up()
-    await both(p=>p.waitForFunction(()=>!s.players[0].ground && s.players[0].ammo[Tide.SNIPER]===0))
-    await both(p=>p.waitForFunction(()=>s.n===1 && s.turn===1))
-    const result = p=>p.evaluate(()=>[s.players[0].lastPower[Tide.SNIPER], s.players[0].hp, s.changes])
+    await observer.keyboard.press('1')
+    const [x,y] = await shooter.evaluate(()=>{
+      const box = canvas.getBoundingClientRect()
+      return [box.left+Math.round(who().x*box.width/game.width),box.top+Math.round((who().y+160)*box.height/game.height)]
+    })
+    await shooter.mouse.move(x,y)
+    await shooter.mouse.down()
+    await shooter.waitForFunction(()=>s.chargeDir===-1 && s.power>.75)
+    await shooter.mouse.up()
+    await both(p=>p.waitForFunction(i=>!s.players[i].ground && s.players[i].ammo[Tide.SNIPER]===0,first))
+    await both(p=>p.waitForFunction(i=>s.n===1 && s.turn===i,second))
+    const result = p=>p.evaluate(i=>[s.players[i].lastPower[Tide.SNIPER], s.players[i].hp, s.changes],first)
     const [power,hp,edits] = await result(b)
     assert.ok(power>.6 && hp===100 && edits.length===1)
     assert.deepEqual(await result(a),await result(b))
-    await b.reload()
-    await b.waitForFunction(()=>ready && myTurn() && seat===1)
+    await observer.reload()
+    await observer.waitForFunction(i=>ready && myTurn() && seat===i,second)
     assert.deepEqual(await result(a),await result(b))
     assert.deepEqual(await layout(a),await layout(b))
     console.log('Rifle selection, charged recoil, handoff and terrain after rejoin passed')
     // Use Blink to bring a real opponent within reach on this room's terrain.
     for (const [n,key,name,remaining] of [[2,'9','BAT',1],[3,'0','GOLF',0],[4,'k','KATANA',0]]) {
       const item = await a.evaluate(name=>Tide[name],name)
-      if (await a.evaluate(()=>!!s.over)) await a.click('#replay')
+      // Reloading the active player can transfer host controls.
+      const leader = await a.evaluate(()=>host) ? a : b
+      if (await leader.evaluate(()=>!!s.over)) await leader.click('#replay')
       else {
-        await a.click('#menu')
-        await a.click('#begin')
+        await leader.click('#menu')
+        await leader.click('#begin')
       }
       await both(p=>p.waitForFunction(n=>round===n && s.n===0 && !panel.open,n))
-      await a.keyboard.press('3')
+      const [target,attacker] = await openingOrder(pages)
+      assert.equal(target,(first+n-1)%2)
+      const blink = pages[target], hitter = pages[attacker]
+      await blink.keyboard.press('3')
       await a.waitForFunction(()=>s.item===2)
-      const landing = await a.evaluate(()=>{
-        const q = s.players[1]
-        for (const dir of [-1,1]) for (let d=17; d<=35; d++) {
-          const px = Math.round(q.x*.4+dir*d), x = px/.4
+      const landing = await blink.evaluate(i=>{
+        const q = s.players[i], scale = canvas.clientWidth/game.width
+        for (const dir of [-1,1]) for (let d=Math.ceil(42*scale); d<=88*scale; d++) {
+          const px = Math.round(q.x*scale+dir*d), x = px/scale
           const spot = game.placement(x,400,2)
           if (!spot || Math.hypot(x-q.x,spot.y-q.y)>90) continue
           if (Math.abs(spot.y-q.y) < .54*Math.abs(x-q.x)) return {px,x,dir}
         }
-      })
+      },attacker)
       assert.ok(landing)
-      await a.mouse.click(landing.px,160)
-      await both(p=>p.waitForFunction(()=>s.n===1 && s.turn===1))
-      await b.keyboard.press(key)
+      await blink.mouse.click(landing.px,160)
+      await both(p=>p.waitForFunction(i=>s.n===1 && s.turn===i,attacker))
+      await hitter.keyboard.press(key)
       await both(p=>p.waitForFunction(id=>s.item===id,item))
-      await a.keyboard.press('8')
-      const aim = await b.evaluate(dir=>[Math.round((who().x+250*dir)*.32),12+Math.round((who().y-164)*.32)],landing.dir)
-      await b.mouse.move(...aim)
-      await both(p=>p.waitForFunction(()=>game.swingTarget(who())===s.players[0]))
-      await b.mouse.down()
+      await blink.keyboard.press('8')
+      const aim = await hitter.evaluate(dir=>{
+        const box = canvas.getBoundingClientRect(), scale = box.width/game.width
+        return [box.left+Math.round((who().x+250*dir)*scale),box.top+Math.round((who().y-164)*scale)]
+      },landing.dir)
+      await hitter.mouse.move(...aim)
+      await both(p=>p.waitForFunction(i=>game.swingTarget(who())===s.players[i],target))
+      await hitter.mouse.down()
       if (name==='KATANA') {
         // Contact happens on press, before release or any charge ticks.
         await both(p=>p.waitForFunction(()=>s.events.some(e=>e.k==='smack' && e.item===Tide.KATANA)))
-        assert.deepEqual(await b.evaluate(()=>[s.power,s.players[1].throws,s.players[1].damage]),[0,1,85])
-      } else await b.waitForFunction(()=>s.power>.55)
-      await b.mouse.up()
-      await both(p=>p.waitForFunction(([id,left])=>s.events.some(e=>e.k==='smack' && e.item===id) && s.players[1].ammo[id]===left,[item,remaining]))
-      await b.reload()
+        assert.deepEqual(await hitter.evaluate(i=>[s.power,s.players[i].throws,s.players[i].damage],attacker),[0,1,85])
+      } else await hitter.waitForFunction(()=>s.power>.55)
+      await hitter.mouse.up()
+      await both(p=>p.waitForFunction(([id,left,i])=>s.events.some(e=>e.k==='smack' && e.item===id) && s.players[i].ammo[id]===left,[item,remaining,attacker]))
+      await hitter.reload()
       await both(p=>p.waitForFunction(n=>ready && round===n && (s.n===2||s.over),n))
-      const swing = p=>p.evaluate(id=>[s.players[1].lastPower[id],s.players[1].ammo[id],
-        s.players[0].hp,s.players[0].x,s.changes.length,s.events.filter(e=>e.k==='smack').length],item)
+      const swing = p=>p.evaluate(([id,i,j])=>[s.players[i].lastPower[id],s.players[i].ammo[id],
+        s.players[j].hp,s.players[j].x,s.changes.length,s.events.filter(e=>e.k==='smack').length],[item,attacker,target])
       const hit = await swing(a)
       assert.deepEqual(hit,await swing(b))
       assert.ok(hit[0]>.5 && hit[1]===remaining && hit[2]<100 && (hit[3]-landing.x)*landing.dir>0 && hit[4]===0 && hit[5]===1)

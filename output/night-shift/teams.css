@@ -1,4 +1,8 @@
 /* Team controls share the map and roster with free-for-all. */
+.lobby .player-slot.starts{outline:2px solid var(--honey);outline-offset:-2px}
+.lobby #room-first{font:14px Round,sans-serif;color:var(--honey)}
+.lobby .play-actions :is(#new-first,#restart-first){display:block;font:13px/1.1 Round,sans-serif;white-space:nowrap}
+.night .lobby .play-actions :is(#again,#play){padding-block:5px;min-height:47px}
 .lobby .team-heading{grid-area:1/1;display:flex;align-items:center;gap:24px}
 .night .lobby #team-count,.night .lobby #turn-order,.night .lobby #shuffle-teams{
   font:15px Round,sans-serif;min-height:38px;width:auto;padding:7px 12px;

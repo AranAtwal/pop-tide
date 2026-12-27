@@ -356,6 +356,23 @@ const Tide = (() => {
     const survivor = players.find(p => p.hp)
     return players.some(p => p.hp && !allied(p, survivor))
   }
+  // One draw per lobby, independent of terrain. With uneven sides each
+  // team gets the same number of starts, then cycles through its members.
+  function openingSeat(count, teams, draw, matchIndex = 0) {
+    const random = draw == null ? () => 0 : rng(draw)
+    const pick = size => Math.floor(random() * size)
+    if (!teams) return (pick(count) + matchIndex) % count
+    const size = new Set(teams).size
+    const side = (pick(size) + matchIndex) % size
+    const members = teams.flatMap((t,i) => t === side ? [i] : [])
+    return members[(pick(members.length) + Math.floor(matchIndex / size)) % members.length]
+  }
+  function nextMatch(opts) {
+    const matchIndex = (opts.matchIndex ?? 0) + 1
+    const starter = openingSeat(opts.count, opts.teams, opts.openingDraw, matchIndex)
+    return {...opts, matchIndex, starter}
+  }
+
   // State lives in the snapshot, so a reconnecting spectator can predict
   // the same seat without replaying earlier turns or advancing a cursor.
   function beginTurns(state, teams, teamCount, turnOrder) {
@@ -367,8 +384,8 @@ const Tide = (() => {
     state.players.forEach((p,i) => { p.team = teams[i] })
     if (turnOrder === 'teams') {
       state.lastByTeam = Array(teamCount).fill(-1)
-      state.lastByTeam[teams[0]] = 0
-      state.playedSeats = 1 // Seat zero has the opening turn.
+      state.lastByTeam[teams[state.turn]] = state.turn
+      state.playedSeats = 1 << state.turn
     }
   }
   function followingSeat({players, turn, lastByTeam}) {
@@ -390,13 +407,16 @@ const Tide = (() => {
     }
     return -1
   }
-  function endsCircuit({players, turn, lastByTeam, playedSeats}, next) {
-    if (!lastByTeam) return next < turn
+  function endsCircuit({players, turn, starter, lastByTeam, playedSeats}, next) {
+    if (!lastByTeam) {
+      const rank = i => (i - starter + players.length) % players.length
+      return rank(next) < rank(turn)
+    }
     // Finish a full rotation relative to the original opening team, even
     // if that team has fallen. Smaller teams can act several times before
     // every surviving member of the largest team has had a turn.
     const size = lastByTeam.length
-    const order = i => (players[i].team - players[0].team + size) % size
+    const order = i => (players[i].team - players[starter].team + size) % size
     return order(next) < order(turn) && players.every((p,i) => !p.hp || (playedSeats & (1 << i)))
   }
   function takeSeat(state, next) {
@@ -410,9 +430,9 @@ const Tide = (() => {
     }
     state.turn = next
   }
-  function turnPreview(teams, turnOrder = 'teams', limit = 6) {
+  function turnPreview(teams, turnOrder = 'teams', limit = 6, starter = 0) {
     if (!teams || new Set(teams).size < 2) return []
-    const state = {players: teams.map(() => ({hp:100})), turn: 0, circuit: 1}
+    const state = {players: teams.map(() => ({hp:100})), starter, turn: starter, circuit: 1}
     beginTurns(state, teams, new Set(teams).size, turnOrder)
     return Array.from({length:limit}, () => {
       const seat = state.turn
@@ -422,7 +442,8 @@ const Tide = (() => {
   }
   function make(opts = {}) {
     const rules = validRules(opts.rules) ? opts.rules : defaultRules
-    const { map = 0, seed = 32, count = 2, humans = 1, time = 35 } = opts
+    const { map = 0, seed = 32, count = 2, humans = 1, time = 35, starter = 0 } = opts
+    if (!Number.isInteger(starter) || starter < 0 || starter >= count) throw new RangeError('Invalid starter')
     const { width: W, height: H, sea } = dimensions(map)
     const { mask, heights } = ground(map, seed),
       rand = rng(seed + 880),
@@ -476,7 +497,8 @@ const Tide = (() => {
       map,
       seed,
       players,
-      turn: 0,
+      starter,
+      turn: starter,
       phase: 'aim',
       n: 0,
       circuit: 1,
@@ -494,7 +516,7 @@ const Tide = (() => {
       result: '',
       turnDamage: 0,
       changes: [],
-      item: firstAttack(players[0]),
+      item: firstAttack(players[starter]),
       dynamiteSide: 0,
       secondShell: false,
       tilt: 0,
@@ -1979,8 +2001,8 @@ const Tide = (() => {
     }
   }
   // Bump when older rooms cannot share maps or interpret match snapshots.
-  const roomProtocol = 3
-  return { roomProtocol, make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
+  const roomProtocol = 4
+  return { roomProtocol, make, openingSeat, nextMatch, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
     validLook, lookLimits, sceneSeconds, ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
 if (typeof module !== 'undefined') module.exports = Tide

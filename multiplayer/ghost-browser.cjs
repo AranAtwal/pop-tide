@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const assert = require('node:assert/strict')
+const openingOrder = require('./browser-order.cjs')
 
 async function practice(page) {
   await page.waitForSelector('#try-ghost')
@@ -84,8 +85,11 @@ async function main(enabled) {
     const fallen = await host.evaluate(()=>s.players.findIndex(p=>Math.min(p.x,game.width-p.x)<300))
     assert.ok(fallen>=0)
     const pilot = pages[fallen], guest = pages[fallen===1 ? 2 : 1]
-    for (const [i,page] of pages.entries()) {
-      await page.waitForFunction(i=>myTurn() && s.n===i,i)
+    const order = await openingOrder(pages)
+    const next = order.find(i=>i!==fallen)
+    for (const [n,i] of order.entries()) {
+      const page = pages[i]
+      await page.waitForFunction(n=>myTurn() && s.n===n,n)
       if (i!==fallen) {
         await page.keyboard.press('p')
         continue
@@ -103,7 +107,7 @@ async function main(enabled) {
     if (!enabled) {
       await all(async p=>{
         const summary=await p.evaluate(()=>[game.rules.ghosts,s.phase,s.circuit,s.turn,s.events.some(e=>e.k==='ghost')])
-        assert.deepEqual(summary,[false,'aim',2,fallen===0?1:0,false])
+        assert.deepEqual(summary,[false,'aim',2,next,false])
         assert(await p.isHidden('#delivery'))
       })
       assert.deepEqual(errors,[])
@@ -163,7 +167,7 @@ async function main(enabled) {
         turn:s.turn,tide:s.tide,ammo:s.players.map(q=>q.ammo),throws:s.players.map(q=>q.throws)
       }))
       assert.deepEqual(state.crates,[[initial.items[1],landing.x,landing.y]])
-      assert.equal(state.turn,fallen===0?1:0)
+      assert.equal(state.turn,next)
       assert.equal(state.tide,initial.tide)
       assert.deepEqual(state.ammo,initial.ammo)
       assert.deepEqual(state.throws,initial.throws)

@@ -133,14 +133,19 @@ test('host rules survive votes, host transfers, reconnects and restarts', { time
   assert.equal((await settings(b)).opts.map, 2)
   const c = await connect()
   c.send({ type: 'join', protocol: Tide.roomProtocol, id, rules: Tide.defaultRules, time: 20 })
-  await settings(c)
-  await settings(b)
+  const first = (await settings(c)).opts.starter
+  assert.ok(first === 0 || first === 1)
+  assert.equal((await settings(b)).opts.starter, first)
 
   async function checkStart(client, round) {
     const msg = await settings(client)
     assert.equal(msg.round, round)
     assert.equal(msg.running, true)
     const { state } = await client.next('state')
+    const expected = round === 1 ? first : 1-first
+    assert.equal(msg.opts.starter, expected)
+    assert.equal(state.starter, expected)
+    assert.equal(state.turn, expected)
     assert.equal(state.clock, 60)
     assert.deepEqual(state.crates, [])
     for (const player of state.players) assert.deepEqual(player.ammo, custom.ammo)
