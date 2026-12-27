@@ -14,6 +14,13 @@ function pitch(opts={}) {
   return game
 }
 
+// Full-strength launch and travel checks run after opening protection.
+function fullPitch() {
+  const game = pitch()
+  game.s.circuit = 2
+  return game
+}
+
 function swing(game,angle=25,ticks=188,dir=1) {
   game.command('aim',dir,angle)
   game.command('charge','mouse')
@@ -38,7 +45,7 @@ function finish(game) {
 
 test('Katana hits immediately once, with low horizontal knockback and no charge or retreat',()=>{
   for(const dir of [-1,1]){
-    const game=pitch(), {s,command}=game, [p,q]=s.players
+    const game=fullPitch(), {s,command}=game, [p,q]=s.players
     const x=q.x=p.x+dir*60
     command('select',KATANA)
     command('aim',dir,dir*90)
@@ -133,7 +140,7 @@ test('Golf drives have fixed loft, mirror with facing and outdistance the bat at
 })
 
 test('Golf swing cancels for free, consumes one use on release and connects exactly once',()=>{
-  const game = pitch(), {s,command,tick} = game, [p,q] = s.players
+  const game = fullPitch(), {s,command,tick} = game, [p,q] = s.players
   command('select',GOLF)
   command('charge','mouse')
   command('cancel')
@@ -186,7 +193,7 @@ test('Only the drop below the golf launch point adds fall damage, and water stil
 })
 
 test('Bat connects only at contact and the target settles before handoff',()=>{
-  const game = pitch(), {s,command} = game, [p,q] = s.players
+  const game = fullPitch(), {s,command} = game, [p,q] = s.players
   swing(game)
   for (const action of [['fire'],['select',0],['aim',-1,70],['move',-1],['pass']]) command(...action)
   assert.deepEqual([p.throws,p.ammo[BAT],s.item,p.angle,p.dir,s.shots.length],[1,1,BAT,25,1,0])
@@ -202,7 +209,7 @@ test('Bat connects only at contact and the target settles before handoff',()=>{
 
 test('Charge increases damage and distance, higher aim gives more lift, direction mirrors',()=>{
   function trial(angle,ticks,dir) {
-    const game = pitch(), [,q] = game.s.players
+    const game = fullPitch(), [,q] = game.s.players
     const x = q.x = 600+dir*60
     swing(game,angle,ticks,dir)
     const peak = finish(game)

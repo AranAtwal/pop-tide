@@ -175,6 +175,7 @@ const Tide = (() => {
     },
     [GROVE]: {
       slots:[318,869,1320],
+      duelX:1090, // Start behind the inner ridges, off the exposed peaks.
       runs:[
         [[42,1506],[177,1103],[332,1048],[524,1154],[612,1136],[672,921],
           [854,794],[992,890],[1090,1080],[1198,978],[1340,936],[1460,1038],[1512,1227],[1600,1268]],
@@ -430,7 +431,7 @@ const Tide = (() => {
     // outer shelf instead of always putting the last two players by the water.
     const pairSlots = coasts[map]?.slots ?? (map === AURORA ? [308, 944, 1330] :
       count <= 4 ? [222, 574] : map === 1 ? [198, 495, 649] : [195, 402, 612])
-    const duelX = coasts[map]?.slots[1] ?? (map === AURORA ? 890 : 232)
+    const duelX = coasts[map]?.duelX ?? coasts[map]?.slots[1] ?? (map === AURORA ? 890 : 232)
     const spots = count === 2 ? [duelX, W - duelX] : pairSlots.flatMap((x) => [x, W - x])
     if (count > 2) {
       const order = rng(seed * 437 + map * 979 + 65)
@@ -789,7 +790,7 @@ const Tide = (() => {
       } else beginFlight(p, p.bot ? 0 : 2)
     }
     function opening() {
-      return s.players.length >= 3 && s.circuit === 1
+      return s.circuit === 1
     }
     function falloff(item, d) {
       return clamp(1 - (d - 17) / (damageRange(item) - 17), 0, 1)
@@ -824,6 +825,15 @@ const Tide = (() => {
       }
       return target
     }
+    function swingLaunch(item, dir, degrees, power) {
+      const club = weapons[item], drive = item === GOLF
+      const angle = (club.loft ?? degrees) * Math.PI / 180
+      const strength = .3 + .7*power
+      return {
+        vx: dir * Math.cos(angle) * (drive ? club.speed : club.kick) * strength * (opening() ? .6 : 1),
+        vy: -(drive ? club.speed*Math.sin(angle) : Math.max(65, 165 + club.lift*Math.sin(angle))) * strength,
+      }
+    }
     function swingImpact(target = swingTarget(active())) {
       const p = active()
       if (!target) {
@@ -831,8 +841,6 @@ const Tide = (() => {
         return
       }
       const club = weapons[s.item], power = p.last
-      const angle = (club.loft ?? p.angle) * Math.PI / 180
-      const strength = .3 + .7*power
       event('smack', target.x, bodyY(target), power, players.indexOf(target), {item:s.item})
       directHit(target, swingDamage(s.item,power))
       if (!target.hp) return
@@ -844,12 +852,10 @@ const Tide = (() => {
       // bounces, collisions and skids use the normal impact limits.
       beginKnockback(target)
       target.ground = false
-      const drive = s.item === GOLF
-      target.vx = p.dir * Math.cos(angle) * (drive ? club.speed : club.kick) * strength * (opening() ? .6 : 1)
-      target.vy = -(drive ? club.speed*Math.sin(angle) : Math.max(65, 165 + club.lift*Math.sin(angle))) * strength
+      Object.assign(target, swingLaunch(s.item, p.dir, p.angle, power))
       // Only the drop below the tee adds fall damage. A second impact
       // clears takeoff as usual, and a drive into the sea is still lethal.
-      if (drive) target.takeoff = target.y
+      if (s.item === GOLF) target.takeoff = target.y
     }
     // A rifle round stops at its first contact. There is no blast radius,
     // so an opponent behind a thin wall is safe until a later shot.
@@ -1407,6 +1413,7 @@ const Tide = (() => {
       handoff()
     }
     function handoff() {
+      quietTurns = s.turnDamage || s.lost.length ? 0 : quietTurns + 1
       takeSeat(s, nextSeat())
       s.n++
       s.turnDamage = 0
@@ -1531,7 +1538,7 @@ const Tide = (() => {
     }
     // Computer turns go through the same commands as a human turn. Only the
     // candidate throws below run in isolation; no real edits, pickups or sounds.
-    let plan
+    let plan, quietTurns = 0
     const opponents = () => players.filter((q) => q.hp && !allied(q, active()))
     function headClear(x, y, height) {
       for (let h = 35; h <= height; h++) if (solid(x, y - h)) return false
@@ -1562,7 +1569,12 @@ const Tide = (() => {
       // With no ranged attack, close the gap on walkable land and reserve
       // enough stamina to leave the blast. Don't chase across open water.
       const approach = needsApproach(p)
-      const budget = approach ? s.stamina - (canSwing(p) ? 0 : 180) : Math.min(84, s.stamina)
+      // Let the rest of a crowded board take a turn before rushing in.
+      const canRush = !opening() || players.length === 2
+      const advance = canRush && quietTurns >= 2
+      const close = canRush && canSwing(p) && others.some(q => Math.abs(q.x - p.x) <= 364)
+      const budget = approach ? s.stamina - (canSwing(p) ? 0 : 180) :
+        Math.min(advance || close ? 300 : 84, s.stamina)
       for (const dir of [1, -1]) {
         let y = p.y
         for (let d = 0; d <= budget; d += 3) {
@@ -1573,7 +1585,7 @@ const Tide = (() => {
           if (next > y + 5 || solid(x, next - 1) || next >= s.tide - 12 || !headClear(x, next, 39)) break
           y = next
           let score = (p.y - y) * 0.5 - d * 0.1
-          if (approach) score -= Math.min(...others.map(q => Math.abs(Math.abs(q.x - x) - 54))) * 1.5
+          if (approach || advance) score -= Math.min(...others.map(q => Math.abs(Math.abs(q.x - x) - 54))) * 1.5
           if (!headClear(x, y, 112)) score -= 50
           // Leave room for a landing after the next hit.
           for (const side of [-1, 1]) if (!solid(x + side * 48, y + 52)) score -= 24
@@ -1607,7 +1619,9 @@ const Tide = (() => {
         if (!solid(x - 42, at.y + 48) || !solid(x + 42, at.y + 48)) continue
         const clearance = Math.min(...others.map((q) => Math.abs(q.x - x)))
         const pickup = s.crates.some(c => c.x === x && Math.abs(c.y - at.y) < 180)
-        const score = Math.min(clearance, 340) * 0.35 - at.y + (pickup ? 140 : 0)
+        // Keep a buffer without blinking to an unreachable corner of a large map.
+        const score = Math.min(clearance, 340) * 0.35 - at.y + (pickup ? 140 : 0) -
+          Math.max(0, clearance - 800) * .65
         if (score > best) {
           spot = { x, y: 155 }
           best = score
@@ -1638,13 +1652,14 @@ const Tide = (() => {
           dy = q.y - p.y
         const distance = Math.hypot(dx, dy)
         const dir = dx < 0 ? -1 : 1
-        if (s.secondShell || (p.ammo[SHOTGUN] && (distance < 640 || !p.ammo[0]))) {
+        if (s.secondShell || p.ammo[SHOTGUN]) {
           const angle = Math.atan2(-dy - 2, Math.abs(dx)) * 180 / Math.PI
           choices.push({ item: SHOTGUN, angle, dir, power: 1 })
         }
         if (s.secondShell) continue
         for (const item of melee) if (p.ammo[item] && distance <= weapons[item].reach) {
           const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI
+          if (item === GOLF) choices.push({item, angle:weapons[item].loft, dir, power:.7})
           choices.push({item, angle:weapons[item].loft ?? clamp(30,angle-50,angle+50), dir, power:item===KATANA ? 1 : .94})
         }
         if (p.ammo[SNIPER]) {
@@ -1686,15 +1701,35 @@ const Tide = (() => {
       }
       return choices
     }
+    // Approximate the first landing only. A shorter drive can land in a
+    // channel that a full swing would carry straight across.
+    function launchesIntoWater(target, choice) {
+      let { vx, vy } = swingLaunch(choice.item, choice.dir, choice.angle, choice.power)
+      let { x, y } = target
+      for (let i = 0; i < 4 / dt; i++) {
+        x += vx * dt
+        vx *= .997
+        vy += g * dt
+        y += vy * dt
+        if (x < 0 || x >= W || solid(x,y) || solid(x,y-18)) return false
+        if (y >= s.tide) return true
+      }
+      return false
+    }
     function evaluate(p, choice) {
       const { item, angle, dir, power } = choice
+      // Spread early fire in crowded games only. A duelist has one target.
+      const spread = opening() && players.length >= 3
       if (isSwing(item)) {
         const target = swingTarget(p,dir,angle,item)
         if (!target || allied(p,target)) return {risk:1,score:0}
-        if (item === KATANA) return {risk:0,score:Math.min(target.hp,weapons[item].damage) + 8}
-        const ledge = !supported(target.x + dir*130,target.y,100)
-        const bonus = item === GOLF ? (ledge ? 76 : 31) : (ledge ? 50 : 24)
-        return {risk:0,score:Math.min(target.hp,swingDamage(item,power)) + bonus}
+        if (spread && target.hp < 100 && opponents().some(q => q.hp === 100)) return {risk:0,score:-10}
+        const damage = swingDamage(item,power)
+        // The katana can't lose a certain finish to a slightly early release.
+        if (target.hp <= damage) return {risk:0,score:item === KATANA ? 120 : 110}
+        if (item === KATANA) return {risk:0,score:damage + 8}
+        if (launchesIntoWater(target,choice)) return {risk:0,score:100}
+        return {risk:0,score:damage + (item === GOLF ? 31 : 24)}
       }
       const risksAlly = shot => p.team != null && players.some(q =>
         q !== p && q.hp && allied(p,q) && damageAt(item, blastDistance(q, shot)) > 0)
@@ -1707,7 +1742,7 @@ const Tide = (() => {
           if (risksAlly(bomb)) return { score: 0, risk: 1 }
           for (const q of opponents()) {
             const d = Math.hypot(q.x - bomb.x, q.y - 18 - bomb.y)
-            score += Math.min(q.hp, damageAt(item, d)) * (opening() && q.hp < 100 ? -.5 : 1)
+            score += Math.min(q.hp, damageAt(item, d)) * (spread && q.hp < 100 ? -.5 : 1)
           }
         }
         return { score, risk: 0 }
@@ -1726,24 +1761,35 @@ const Tide = (() => {
         const target = players[b.target]
         if (!target) return {risk:0, score:-12}
         if (allied(p,target)) return {risk:1, score:0}
-        const penalty = opening() && target.hp < 100 ? 90 : 12
+        const penalty = spread && target.hp < 100 ? 90 : 12
         return {risk:0, score:Math.min(target.hp,rifleDamage(power))-penalty}
       }
       let risk = 0, benefit = 0, nearest = Infinity
+      let selfHit = 0, survivors = 0
       for (const q of players) {
         if (!q.hp) continue
         const d = Math.hypot(q.x - b.x, q.y - 18 - b.y)
         const expected = damageAt(item, d)
         if (allied(q, p)) {
           risk += expected
+          if (q === p) selfHit = expected
           continue
         }
-        const wounded = opening() && !s.secondShell && q.hp < 100
+        if (expected < q.hp) survivors++
+        const wounded = spread && !s.secondShell && q.hp < 100
         benefit += Math.min(q.hp, expected) * (wounded ? -0.6 : 1)
         nearest = Math.min(nearest, d + (wounded ? 155 : 0))
       }
-      if (item === SHOTGUN && !s.secondShell) benefit *= 1.89
-      const cost = item === 1 ? (opening() ? 9 : 3) : 0
+      // As a last resort, accept survivable splash to finish the match.
+      // Never make this exception for teammate damage.
+      if (item === SHOTGUN && selfHit && selfHit < p.hp && risk === selfHit && !survivors)
+        return {risk, score:0, finisher:true}
+      if (item === SHOTGUN && !s.secondShell) {
+        // Aim error matters more at range, but an exposed opponent is
+        // still worth shooting when an arc can't reach them.
+        benefit *= 1.89 * Math.min(1, 640 / Math.max(1, Math.hypot(b.x-p.x,b.y-p.y)))
+      }
+      const cost = item === 1 ? (spread ? 9 : 3) : 0
       return { risk, score: benefit - cost - risk * 3 - Math.min(nearest, 300) * 0.05 }
     }
     function onChargeTick(choice) {
@@ -1754,7 +1800,7 @@ const Tide = (() => {
     }
     function planThrow(p) {
       // Aim is intentionally fallible. Don't resample misses until the bot hits.
-      const choice = plan.best
+      const choice = plan.best ?? plan.finisher
       if (!s.secondShell && (!choice || plan.score < 0 || s.tide - p.y < 55)) {
         const spot = escape(p)
         if (spot) {
@@ -1772,7 +1818,7 @@ const Tide = (() => {
         plan.release = s.age + 0.55
         command('select', choice.item)
         let angle = choice.item === SHOTGUN ? choice.angle + botRandom() * 4 - 2 : 0
-        if (p.team != null && choice.item === SHOTGUN && evaluate(p, {...choice, angle}).risk)
+        if (choice === plan.finisher || (p.team != null && choice.item === SHOTGUN && evaluate(p, {...choice, angle}).risk))
           angle = choice.angle
         command('aim', choice.dir, angle)
         return
@@ -1794,7 +1840,9 @@ const Tide = (() => {
       if (!plan) {
         if (!p.ground) return
         const shelf = !s.secondShell && platform(p)
-        plan = { goal: s.secondShell ? null : walkGoal(p), walkUntil: needsApproach(p) ? 5.7 : 1.7, score: -Infinity }
+        const goal = s.secondShell ? null : walkGoal(p)
+        const walkUntil = goal == null ? 0 : Math.min(5.7, .45 + Math.abs(p.x-goal) / gait.walk)
+        plan = { goal, walkUntil, score: -Infinity }
         if (shelf) {
           command('select', 3)
           command('place', shelf.x, shelf.y)
@@ -1816,7 +1864,8 @@ const Tide = (() => {
         // One trial per physics step keeps the decision off the critical frame.
         const choice = plan.choices.pop()
         if (choice) {
-          const { risk, score } = evaluate(p, choice)
+          const { risk, score, finisher } = evaluate(p, choice)
+          if (finisher) plan.finisher = choice
           const value = score + botRandom() * 9
           if (!risk && value > plan.score) {
             plan.score = value
@@ -1930,7 +1979,7 @@ const Tide = (() => {
     }
   }
   // Bump when older rooms cannot share maps or interpret match snapshots.
-  const roomProtocol = 2
+  const roomProtocol = 3
   return { roomProtocol, make, turnPreview, openingMatch, demoMatch, CORAL, EMBER, GROVE, SNIPER, BAT, GOLF, KATANA, shortcuts, charges, instant, rifleDamage, isSwing, swingAim, swingDamage,
     validLook, lookLimits, sceneSeconds, ghostSeconds, ghostPool, defaultRules, validRules, gait, maxStamina, jumpCost, jumpsLeft, jumps, turnEndingFallDamage, ground, edit, W, H, dt, g, sea, names, colors, maps, dimensions, AURORA, items, weapons, SHOTGUN, DYNAMITE, AIRSTRIKE, raid, drops, damageRange, inBlast, rng, clamp, beginCharge, advanceCharge }
 })()
